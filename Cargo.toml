@@ -2,6 +2,7 @@
 name = "rentaneko"
 version = "0.1.0"
 edition = "2024"
+publish = false
 description = "A mock `rstest` fixture and `rstest-bdd` harness for `octocrab` leveraging `simulacat-core`"
 license = "ISC"
 repository = "https://github.com/leynos/rentaneko"
