@@ -6,7 +6,6 @@ publish = false
 description = "A mock `rstest` fixture and `rstest-bdd` harness for `octocrab` leveraging `simulacat-core`"
 license = "ISC"
 repository = "https://github.com/leynos/rentaneko"
-homepage = "https://github.com/leynos/rentaneko"
 readme = "README.md"
 keywords = ["testing", "github", "mocks", "simulator"]
 categories = ["development-tools"]
