@@ -292,6 +292,25 @@ fn startup_reports_only_safe_categories(#[case] line: &str, #[case] category: Re
 
 proptest::proptest! {
     #[test]
+    fn noise_cannot_hide_or_reverse_failure(prefix in proptest::collection::vec("[a-z]{1,30}", 0..20)) {
+        let valid = json!({"version":1,"event":"listening","host":"127.0.0.1","port":9876});
+        for (event, expected) in [
+            (json!({"version":1,"event":"error","message":"refused"}), ReadinessFailure::RunnerRefusal),
+            (json!({"version":1,"event":"error"}), ReadinessFailure::MalformedReadiness),
+            (json!({"version":1,"event":"listening","host":"127.0.0.1"}), ReadinessFailure::MalformedReadiness),
+        ] {
+            let (tx,rx) = mpsc::channel();
+            let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
+            // A later valid frame must not supply a port after terminal failure.
+            let text = format!("{}\n{event}\n{valid}\n", prefix.join("\n"));
+            read_stdout(Cursor::new(text), &tx, &log);
+            drop(tx);
+            proptest::prop_assert_eq!(rx.try_recv(), Ok(Err(expected)), "incorrect failure for {}", event);
+            proptest::prop_assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected), "unexpected port after failure");
+        }
+    }
+
+    #[test]
     fn noise_sequences_do_not_hide_readiness(prefix in proptest::collection::vec("[a-z]{1,30}", 0..20)) {
         let (tx,rx)=mpsc::channel();
         let log = Arc::new(Mutex::new(ObservationSnapshot::default()));

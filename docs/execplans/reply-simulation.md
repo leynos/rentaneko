@@ -94,6 +94,11 @@ checks that the child has already been reaped and rejects a fresh connection
 within seven seconds. The first run took 4.05 seconds. The dependency now
 includes upstream tracing protection at `20ea846`.
 
+Generated noise sequences now precede both reported errors and malformed known
+events. In each case, a subsequent valid readiness frame cannot supply a port.
+The single-router Core revision `0b0259d` passed the independent live suite and
+real vk consumer before pinning.
+
 ## Context and orientation
 
 At `179bdee0`, `src/lib.rs` is a stub. Read `tests/checkpoint_support/mod.rs`
