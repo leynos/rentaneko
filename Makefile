@@ -95,6 +95,7 @@ test: ## Run tests with warnings treated as errors
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --doc --workspace --all-features
 
 test-live: ## Run the guide, simulator and Octocrab checks with Bun
+	$(CARGO) test --lib forced_kill_reaps_listener -- --ignored
 	$(CARGO) test --test guide
 	$(CARGO) test --doc -- --ignored
 	$(CARGO) test --test simulator --test octocrab_compatibility_checkpoint -- --ignored

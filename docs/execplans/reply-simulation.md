@@ -88,6 +88,12 @@ independent frozen-install suite and the real vk example with the clock
 assertion enabled. Octocrab now reads the HTTP Date on its list response and
 compares the instant with both timestamps for each stored reply.
 
+A live Bun listener now records receipt of both stdin EOF and SIGTERM,
+remaining open until forced termination. The test connects before shutdown,
+checks that the child has already been reaped and rejects a fresh connection
+within seven seconds. The first run took 4.05 seconds. The dependency now
+includes upstream tracing protection at `20ea846`.
+
 ## Context and orientation
 
 At `179bdee0`, `src/lib.rs` is a stub. Read `tests/checkpoint_support/mod.rs`

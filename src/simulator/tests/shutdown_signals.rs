@@ -58,3 +58,88 @@ fn signal_follows_stdin_grace(#[case] mode: &str, #[case] expects_term: bool) {
         );
     }
 }
+
+#[cfg(unix)]
+fn stubborn_listener() -> Result<(TempDir, cap_std::fs::Dir, Simulator), Box<dyn std::error::Error>>
+{
+    let directory = tempfile::tempdir()?;
+    let markers =
+        cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())?;
+    let mut command = Command::new("bun");
+    // Both handlers acknowledge the signal while retaining the listening socket.
+    command.current_dir(directory.path()).args([
+        "-e",
+        r"
+      const mark = name => require('node:fs').writeFileSync(name, 'seen');
+      process.on('SIGTERM', () => mark('term'));
+      process.stdin.on('end', () => mark('eof'));
+      process.stdin.resume();
+      const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>new Response('alive')});
+      console.log(JSON.stringify({version:1,event:'listening',host:'127.0.0.1',port:server.port}));
+    ",
+    ]);
+    let runner = Simulator::start_with_command(
+        &SimulatorConfig::default(),
+        command,
+        STARTUP_TIMEOUT,
+        mpsc::channel(),
+    )?;
+    Ok((directory, markers, runner))
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[ignore = "requires Bun, exercised by make test-live"]
+fn forced_kill_reaps_listener() {
+    use std::net::{SocketAddr, TcpStream};
+
+    use nix::{
+        errno::Errno,
+        sys::wait::{WaitPidFlag, waitpid},
+        unistd::Pid,
+    };
+
+    let (_directory, markers, mut runner) = stubborn_listener().expect("start a bound listener");
+    let pid = Pid::from_raw(
+        i32::try_from(runner.child.as_ref().expect("missing runner").id())
+            .expect("valid process ID"),
+    );
+    let address: SocketAddr = runner
+        .base_uri()
+        .trim_start_matches("http://")
+        .parse()
+        .expect("loopback address");
+    let connection_timeout = Duration::from_millis(500);
+    drop(
+        TcpStream::connect_timeout(&address, connection_timeout)
+            .expect("listener reachable before shutdown"),
+    );
+    let begun = Instant::now();
+    assert!(
+        matches!(
+            runner.stop(),
+            Err(SimulatorError::Shutdown("runner exited unsuccessfully"))
+        ),
+        "forced termination must report unclean exit"
+    );
+    for signal in ["eof", "term"] {
+        assert_eq!(
+            markers.read_to_string(signal).expect("signal marker"),
+            "seen",
+            "runner must acknowledge {signal}"
+        );
+    }
+    assert_eq!(
+        waitpid(pid, Some(WaitPidFlag::WNOHANG)),
+        Err(Errno::ECHILD),
+        "runner must already be reaped"
+    );
+    assert!(
+        TcpStream::connect_timeout(&address, connection_timeout).is_err(),
+        "reaped listener must reject a fresh connection"
+    );
+    assert!(
+        begun.elapsed() < Duration::from_secs(7),
+        "forced termination and reconnect exceeded the deadline"
+    );
+}
