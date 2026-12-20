@@ -61,14 +61,14 @@ events. Its outcome prevents the readiness protocol and config shape from
 living only in prose or incidental implementation. See rentaneko-design.md
 §§7-8 and ADR 001.
 
-- [ ] 1.2.1. Implement the v1 runner configuration schema.
+- [x] 1.2.1. Implement the v1 runner configuration schema.
   - Requires 1.1.1.
   - See rentaneko-design.md §7.
   - Accept `version`, `initialState`, and `bind`; require `bind.host` to be
     `127.0.0.1` and `bind.port` to be `0` for the prototype.
   - Success: invalid required fields produce a versioned `error` event and a
     non-zero runner exit.
-- [ ] 1.2.2. Implement the v1 NDJSON runner event parser.
+- [x] 1.2.2. Implement the v1 NDJSON runner event parser.
   - Requires 1.2.1.
   - See rentaneko-design.md §8.
   - Treat `event` as the discriminant, tolerate additive fields, ignore
@@ -84,7 +84,7 @@ Simulacat manages from Python while closing the process-fixture sharp edges
 identified in the review. Its outcome informs error handling, temporary file
 ownership, and fixture sharing. See rentaneko-design.md §§3-4 and §13.
 
-- [ ] 1.3.1. Add the private Bun runner for Simulacat Core startup.
+- [x] 1.3.1. Add the private Bun runner for Simulacat Core startup.
   - Requires 1.2.1.
   - See rentaneko-design.md §§4, 7, and 8.
   - Read the v1 JSON config file, call `simulation({ initialState })`, bind
@@ -92,7 +92,7 @@ ownership, and fixture sharing. See rentaneko-design.md §§3-4 and §13.
     on `SIGINT` or `SIGTERM`, and self-terminate when stdin closes.
   - Success: the runner can be launched by hand with a minimal config and
     emits `{"version":1,"event":"listening","host":"127.0.0.1","port":N}`.
-- [ ] 1.3.2. Implement the Rust process handle.
+- [x] 1.3.2. Implement the Rust process handle.
   - Requires 1.2.2 and 1.3.1.
   - See rentaneko-design.md §§8, 9, and 13.
   - Own the child process, stdin pipe, temporary directory, base URI, and

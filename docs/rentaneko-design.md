@@ -37,8 +37,9 @@ atomic rename semantics.
 
 - `GET /app` support is not required for the 3.3.1 proof. Podbot credential
   validation already owns that endpoint, and adding it would widen the spike.
-- Token refresh scheduling, retry policy, request logs, and error injection are
-  deferred until Podbot 3.3.2.
+- Token refresh scheduling and retry policy remain deferred until Podbot
+  3.3.2. The comment simulation exposes bounded observations and configured
+  failures for use by independent clients.
 - Git smart HTTP, `GIT_ASKPASS`, and repository clone verification are deferred
   until Podbot 3.4 and later clone work.
 - Rentaneko does not model GitHub entities itself. Simulacat Core remains the
@@ -177,7 +178,8 @@ configuration shape is:
   "bind": {
     "host": "127.0.0.1",
     "port": 0
-  }
+  },
+  "comments": {}
 }
 ```
 
@@ -188,8 +190,11 @@ The contract rules are:
   state object.
 - `bind.host` is required and must be `127.0.0.1` for the prototype.
 - `bind.port` is required and must be `0`; the runner owns port selection.
+- `comments` optionally seeds issue and review comments, synthetic users,
+  bounded faults and a fixed clock through Simulacat Core.
 - Unknown top-level fields are reserved for future versions and should be
   ignored by the runner when they do not conflict with required fields.
+- Configuration files larger than 8 MiB are rejected before parsing.
 - Missing or invalid required fields must emit an `error` event and exit with a
   non-zero status.
 
@@ -239,12 +244,18 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    pub async fn start() -> Result<Self, RentanekoError>;
+    pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError>;
     pub fn base_uri(&self) -> &str;
     pub const fn installation_id(&self) -> u64;
-    pub fn octocrab(&self) -> Result<octocrab::Octocrab, RentanekoError>;
+    pub fn observations(&self) -> ObservationSnapshot;
+    pub async fn shutdown(self) -> Result<ObservationSnapshot, SimulatorError>;
 }
 ```
+
+The configuration provides `initial_state` and `comments` JSON values.
+`SimulatorConfig::default()` includes installation 2000 for the Octocrab
+checkpoint. Request observations contain only sequence, method, route and
+status, with a loss indicator and bounded categories of discarded lines.
 
 The implementation should also own the child process and temporary directory,
 but those fields remain private. `Simulator::start` is the single lifecycle
@@ -269,7 +280,7 @@ pub struct OctocrabFixture {
 }
 
 impl OctocrabFixture {
-    pub async fn start() -> Result<Self, RentanekoError>;
+    pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError>;
     pub fn client(&self) -> &octocrab::Octocrab;
     pub const fn installation_id(&self) -> u64;
 }
@@ -350,8 +361,8 @@ behaviour drifts underneath Rentaneko.
 | Failure                                       | Required behaviour                                                                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Bun is missing                                | Return or skip with a clear diagnostic naming the missing executable.                      |
-| Runner exits before readiness                 | Include captured standard error and the config path in the error.                          |
-| Readiness event is malformed                  | Report the malformed event without hiding preceding output.                                |
+| Runner exits before readiness                 | Report premature exit with bounded diagnostic categories.                                  |
+| Readiness event is malformed                  | Report a malformed event with redacted diagnostics.                                        |
 | Simulator returns 404 for installation `2000` | Treat this as fixture setup failure, not as a Podbot token-writer failure.                 |
 | `octocrab` rejects the base URI               | Return a construction error that includes the URI value.                                   |
 | Child process survives graceful shutdown      | Kill only the owned child process and wait for it; do not inspect or kill other processes. |
@@ -359,21 +370,15 @@ behaviour drifts underneath Rentaneko.
 
 _Table 2: Prototype failure handling._
 
-The semantic error enum should map these cases directly instead of collapsing
-them into one stringly failure. The initial `RentanekoError` variants should
-include:
+The public `SimulatorError` separates `Configuration` and `ProcessLaunch`
+failures and preserves their I/O sources. Readiness failures distinguish
+`ReadinessTimeout`, `PrematureExit`, `MalformedReadiness` and `RunnerRefusal`.
+Diagnostics retain bounded categories of discarded output. They omit raw
+events, standard error and credentials. `Cancelled` and `Task` describe
+interrupted startup and worker failure. Cleanup uses `Io` and `Shutdown`.
 
-- `BunUnavailable`;
-- `ConfigWriteFailed`;
-- `RunnerSpawnFailed`;
-- `ReadinessTimeout`;
-- `RunnerExitedBeforeReady`;
-- `MalformedReadinessEvent`;
-- `RunnerErrorEvent`;
-- `BaseUriRejected`;
-- `OctocrabBuildFailed`;
-- `InstallationTokenUnavailable`;
-- `ShutdownFailed`.
+A later Octocrab convenience wrapper will need its own errors for rejected base
+URIs, client construction and unavailable installation tokens.
 
 ## 14. Verification strategy
 

@@ -1,6 +1,15 @@
-//! `Rentaneko` library.
+//! Manage private Simulacat Core processes for GitHub client tests.
 
-// TODO: Remove this stub as soon as actual library functionality exists.
-/// Returns a greeting for the library.
-#[must_use]
-pub const fn greet() -> &'static str { "Hello from Rentaneko!" }
+mod simulator;
+
+pub use simulator::{
+    ObservationSnapshot,
+    RequestObservation,
+    Simulator,
+    SimulatorConfig,
+    SimulatorError,
+};
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/users-guide.md")]
+mod users_guide {}

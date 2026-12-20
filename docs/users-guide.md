@@ -1,7 +1,8 @@
 # User Guide
 
-This guide explains how to use the generated Rentaneko project after rendering
-it from the template.
+Start with [a private GitHub simulation](#start-a-private-github-simulation) to
+run a client against a fresh, seeded server. The following sections also
+describe the build and test tooling inherited from the project template.
 
 ## Generated Tooling
 
@@ -67,3 +68,49 @@ The generated `Makefile` exposes these public targets:
 
 Install `clang`, `lld`, `mold`, `python3`, and `cargo-audit` before running the
 full generated workflow locally on Linux.
+
+## Start a private GitHub simulation
+
+Rust tests can start a local Simulacat Core server with `Simulator::start`.
+Each handle owns its configuration, child process and loopback listener. The
+operating system selects a free port. Dropping the handle closes its standard
+input and reaps the child. For a test that checks the complete request trace,
+call `shutdown().await` and inspect the returned observation snapshot. The
+snapshot retains the most recent 1,024 requests. Check `lost` before relying on
+exact counts. Each event contains a sequence number, method, route template and
+status. Diagnostic categories describe discarded lines without their payloads.
+
+Startup waits up to ten seconds for readiness. Shutdown closes stdin and allows
+three seconds for graceful exit, then up to one second to reap a killed child.
+Each reader has a one-second drain limit. Explicit shutdown reports
+unsuccessful exits and incomplete drains. Drop performs best-effort cleanup.
+
+<!-- tested-example: simulator-lifecycle -->
+```rust,ignore,standalone_crate
+use rentaneko::{Simulator, SimulatorConfig};
+
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+let simulator = Simulator::start(SimulatorConfig::default()).await?;
+let origin = simulator.base_uri().to_owned();
+let observations = simulator.shutdown().await?;
+assert!(origin.starts_with("http://127.0.0.1:"));
+assert!(!observations.lost);
+# Ok(())
+# }
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+#     example().await
+# }
+```
+
+Supply `initial_state` and `comments` as JSON values in `SimulatorConfig` to
+seed repositories, comments, synthetic Bearer users, failures and a fixed
+clock. Each start uses a fresh server. Keep synthetic tokens private to the
+test process. The default state includes installation 2000 for Octocrab
+compatibility tests. The runner accepts configuration files up to 8 MiB. Larger
+files fail before parsing.
+
+Run `make test-live` to execute the guide example, simulator protocol tests and
+Octocrab compatibility scenarios with Bun. Ordinary `make test` checks the
+guide markers without starting Bun. To exercise the real client, run
+`cargo run --example reply_simulation -- /absolute/path/to/vk`.

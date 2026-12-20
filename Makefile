@@ -1,4 +1,4 @@
-.PHONY: help all clean test build release coverage lint lint-clippy lint-whitaker fmt check-fmt markdownlint nixie audit rust-audit spelling test-workflow-contracts
+.PHONY: help all clean test test-live build release coverage lint lint-clippy lint-whitaker fmt check-fmt markdownlint nixie audit rust-audit spelling test-workflow-contracts
 
 SHELL := bash
 
@@ -93,6 +93,11 @@ clean: ## Remove build artefacts
 test: ## Run tests with warnings treated as errors
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) $(TEST_CMD) $(TEST_FLAGS) $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --doc --workspace --all-features
+
+test-live: ## Run the guide, simulator and Octocrab checks with Bun
+	$(CARGO) test --test guide
+	$(CARGO) test --doc -- --ignored
+	$(CARGO) test --test simulator --test octocrab_compatibility_checkpoint -- --ignored
 
 target/%/$(TARGET): ## Build binary in debug or release mode
 	$(if $(findstring release,$(@)),$(RELEASE_RUSTFLAGS),$(DEBUG_RUSTFLAGS)) $(CARGO) build $(BUILD_JOBS) $(if $(findstring release,$(@)),--release)
