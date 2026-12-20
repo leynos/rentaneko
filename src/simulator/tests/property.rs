@@ -82,14 +82,24 @@ proptest! {
     }
 
     #[test]
-    fn diagnostic_tail_fits_the_budget(categories in prop::collection::vec((any::<char>(), 1..=512_usize), 1..=70)) {
+    fn diagnostic_tail_matches_utf8_suffix(categories in prop::collection::vec((prop_oneof![Just('é'), Just('🦊'), any::<char>()], 1..=512_usize), 1..=70)) {
         let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
+        let mut expected = String::new();
         for (symbol, count) in categories {
             let category = symbol.to_string().repeat(count);
             protocol::record_diagnostic(&log, &category);
+            let entry = format!("{category}\n");
+            expected.push_str(&entry);
+            if expected.len() > MAX_DIAGNOSTIC_BYTES {
+                let excess = expected.len() - MAX_DIAGNOSTIC_BYTES;
+                let boundary = (excess..=expected.len())
+                    .find(|&index| expected.is_char_boundary(index))
+                    .expect("the end of a UTF-8 string is a boundary");
+                expected = expected.get(boundary..).expect("selected UTF-8 boundary").to_owned();
+            }
             let snapshot = log.lock().expect("read diagnostics");
+            prop_assert_eq!(&snapshot.diagnostics, &expected, "retained UTF-8 suffix differs after category of {} bytes", entry.len());
             prop_assert!(snapshot.diagnostics.len() <= MAX_DIAGNOSTIC_BYTES, "diagnostic byte budget exceeded");
-            prop_assert!(snapshot.diagnostics.ends_with(&format!("{category}\n")), "latest category missing");
         }
     }
 
@@ -110,6 +120,26 @@ fn oversized_diagnostic_is_replaced_with_a_bounded_label() {
     assert_eq!(
         snapshot.diagnostics, "discarded oversized diagnostic\n",
         "an oversized category must never exceed the diagnostic budget"
+    );
+}
+
+#[rstest::rstest]
+fn multibyte_diagnostic_tail_retains_earlier_suffix_after_truncation() {
+    let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
+    let category = "🦊".repeat(2_000);
+    for _ in 0..3 {
+        protocol::record_diagnostic(&log, &category);
+    }
+    let complete = format!("{category}\n").repeat(3);
+    let excess = complete.len() - MAX_DIAGNOSTIC_BYTES;
+    let boundary = (excess..=complete.len())
+        .find(|&index| complete.is_char_boundary(index))
+        .expect("the end of a UTF-8 string is a boundary");
+    let snapshot = log.lock().expect("read truncated diagnostics");
+    assert_eq!(
+        snapshot.diagnostics,
+        complete.get(boundary..).expect("selected UTF-8 boundary"),
+        "truncation must retain every UTF-8-safe byte of the diagnostic suffix"
     );
 }
 

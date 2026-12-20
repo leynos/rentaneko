@@ -91,12 +91,30 @@ For a partial history, call `observations()?`. A poisoned lock reports
 `SimulatorError::ObservationPoisoned`, so an unavailable history cannot be
 mistaken for a successful empty trace.
 
+Use `Simulator::installation_id()` for the first seeded installation's ID. The
+default is 2000. A user-only fixture can omit installations or supply an empty
+array. In that case the handle returns zero. When an installation is supplied,
+a missing or invalid first ID returns `SimulatorError::Configuration` before
+the runner is launched.
+
+The operation determines which `SimulatorError` variants to handle.
+
+- `start` and `start_with_runner` can report `Configuration`, `ProcessLaunch`,
+  `ReadinessTimeout`, `PrematureExit`, `MalformedReadiness`, `RunnerRefusal` or
+  `Cancelled`. Check the fixture and executable before retrying.
+- `observations` and `shutdown` report `ObservationPoisoned` when a writer
+  fails while holding the history lock.
+- `shutdown` reports `Shutdown` for unsuccessful runner exits or incomplete
+  drains. Startup and shutdown can also report `Io` or `Task` for operating
+  system and worker failures.
+
 Startup waits up to ten seconds for readiness. Shutdown closes stdin and allows
 three seconds for graceful exit. On Unix, a child that ignores stdin closure
 receives `SIGTERM` and has one more second to exit. Forced termination allows
 up to one second for reaping. Each reader has a one-second drain limit.
 Explicit shutdown reports non-zero exits, forced kills and incomplete drains.
-Drop performs best-effort cleanup.
+Drop performs best-effort cleanup. It cannot report a failure. Call
+`shutdown().await?` explicitly in tests that need to verify cleanup.
 
 <!-- tested-example: simulator-lifecycle -->
 ```rust,ignore,standalone_crate

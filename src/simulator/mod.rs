@@ -1,8 +1,8 @@
 //! Own a seeded runner, its private configuration and bounded request evidence.
 
 use std::{
-    io::{self, BufRead, BufReader, Write},
-    process::{Child, ChildStdin, Command, Stdio},
+    io::{self, BufRead, BufReader},
+    process::{Child, ChildStdin, Command},
     sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
@@ -190,8 +190,8 @@ impl Simulator {
         startup_timeout: Duration,
         channel: (mpsc::Sender<Ready>, mpsc::Receiver<Ready>),
     ) -> Result<Self, SimulatorError> {
-        let (directory, installation_id) = Self::write_config(config)?;
-        let child = Self::spawn_runner(&mut command, &directory)?;
+        let (directory, installation_id) = configuration::prepare(config)?;
+        let child = process::spawn_runner(&mut command, &directory)?;
         // Cleanup is armed before any further fallible setup.
         let mut runner = Self {
             child: Some(child),
@@ -208,79 +208,6 @@ impl Simulator {
         let port = runner.wait_ready(&rx, startup_timeout)?;
         runner.base_uri = format!("http://127.0.0.1:{port}");
         Ok(runner)
-    }
-
-    fn write_config(config: &SimulatorConfig) -> Result<(TempDir, u64), SimulatorError> {
-        let directory = tempfile::tempdir().map_err(SimulatorError::Configuration)?;
-        let installation_id = config
-            .initial_state
-            .get("installations")
-            .and_then(Value::as_array)
-            .and_then(|items| items.first())
-            .and_then(|item| item.get("id"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let serialized = json!({"version":1,"bind":{"host":"127.0.0.1","port":0},"initialState":&config.initial_state,"comments":&config.comments});
-        let writable_dir =
-            cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
-                .map_err(SimulatorError::Configuration)?;
-        let mut file = writable_dir
-            .create("config.json")
-            .map_err(SimulatorError::Configuration)?;
-        file.write_all(serialized.to_string().as_bytes())
-            .map_err(SimulatorError::Configuration)?;
-        Ok((directory, installation_id))
-    }
-
-    fn spawn_runner(command: &mut Command, directory: &TempDir) -> Result<Child, SimulatorError> {
-        command
-            .arg(directory.path().join("config.json"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        let program = command.get_program().to_string_lossy().into_owned();
-        let child = command
-            .spawn()
-            .map_err(|source| SimulatorError::ProcessLaunch { program, source })?;
-        Ok(child)
-    }
-
-    fn wait_ready(
-        &self,
-        rx: &mpsc::Receiver<Ready>,
-        timeout: Duration,
-    ) -> Result<u16, SimulatorError> {
-        match rx.recv_timeout(timeout) {
-            Ok(Ok(port)) => Ok(port),
-            Ok(Err(reason)) => Err(self.readiness_error(&reason)),
-            Err(_) => {
-                Err(self
-                    .startup_diagnostics("readiness timed out", SimulatorError::ReadinessTimeout))
-            }
-        }
-    }
-
-    fn readiness_error(&self, reason: &ReadinessFailure) -> SimulatorError {
-        match reason {
-            ReadinessFailure::PrematureExit => self.startup_diagnostics(
-                "runner exited before readiness",
-                SimulatorError::PrematureExit,
-            ),
-            ReadinessFailure::MalformedReadiness => self.startup_diagnostics(
-                "invalid readiness event",
-                SimulatorError::MalformedReadiness,
-            ),
-            ReadinessFailure::RunnerRefusal => {
-                self.startup_diagnostics("runner reported error", SimulatorError::RunnerRefusal)
-            }
-            ReadinessFailure::Cancelled => SimulatorError::Cancelled,
-            ReadinessFailure::StdoutRead(kind) => SimulatorError::Io(io::Error::from(*kind)),
-        }
     }
 
     fn drain_pipes(&mut self, tx: mpsc::Sender<Ready>) -> Result<(), SimulatorError> {
@@ -382,8 +309,10 @@ impl Drop for Simulator {
     }
 }
 
+mod configuration;
 mod process;
 mod protocol;
+mod readiness;
 use protocol::read_stdout;
 #[cfg(test)]
 use protocol::valid_port;

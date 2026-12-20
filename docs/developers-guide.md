@@ -137,13 +137,27 @@ them directly.
 
 ### Simulator internals
 
-Keep lifecycle changes aligned with the [design](rentaneko-design.md). Write
-the versioned configuration to the private temporary directory before launching
-the owned Bun process. Let the runner bind port zero on IPv4 loopback. Use
-`src/simulator/protocol/mod.rs` to drain newline-delimited JSON (NDJSON)
-through bounded frames. Record diagnostic categories only. Reject invalid
-readiness fields and use the loss flag when the retained request history is
-incomplete.
+Keep lifecycle changes aligned with the [design](rentaneko-design.md).
+`Simulator::start(config: SimulatorConfig)` returns a future resolving to
+`Result<Simulator, SimulatorError>`. The configuration carries JSON values in
+`initial_state` for repository fixtures and `comments` for conversation
+fixtures, identities, clock and fault controls. The private Bun entry point
+`runner/start.ts` validates the envelope, starts Core and emits versioned
+events. Rust owns process supervision and decodes those events in
+`src/simulator/protocol/`. The frame reader bounds input, the event module
+classifies each line and the history module retains a bounded tail.
+`observations()` copies the current snapshot without draining the pipes.
+
+Use `src/simulator/configuration.rs` for validation and serialization through
+an injected writer. The process module owns launch and termination. The
+readiness module translates runner events into startup results.
+
+Write the versioned configuration to the private temporary directory before
+launching the owned Bun process. Let the runner bind port zero on IPv4
+loopback. Use `src/simulator/protocol/mod.rs` to drain newline-delimited JSON
+(NDJSON) through bounded frames. Record diagnostic categories only. Reject
+invalid readiness fields and use the loss flag when the retained request
+history is incomplete.
 
 Keep the stdin pipe open for the lifetime of the handle. Call
 `shutdown().await` for complete observations. The shutdown code in

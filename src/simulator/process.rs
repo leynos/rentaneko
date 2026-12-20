@@ -1,6 +1,8 @@
 //! Bounded shutdown of the exclusively owned child process group.
 
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus, Stdio};
+
+use tempfile::TempDir;
 
 use super::{
     Child,
@@ -99,3 +101,24 @@ fn send_group_signal(child: &Child, intent: TerminationSignal) {
 
 #[cfg(not(unix))]
 fn send_group_signal(_child: &Child, _intent: TerminationSignal) {}
+
+pub(super) fn spawn_runner(
+    command: &mut Command,
+    directory: &TempDir,
+) -> Result<Child, SimulatorError> {
+    command
+        .arg(directory.path().join("config.json"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let program = command.get_program().to_string_lossy().into_owned();
+    let child = command
+        .spawn()
+        .map_err(|source| SimulatorError::ProcessLaunch { program, source })?;
+    Ok(child)
+}
