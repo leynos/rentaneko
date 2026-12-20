@@ -11,6 +11,7 @@ use std::{
 };
 
 use cap_std::fs::{Dir, Permissions, PermissionsExt};
+use chrono::DateTime;
 use octocrab::Octocrab;
 use rentaneko::{ObservationSnapshot, Simulator, SimulatorConfig};
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ use tokio::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const NOW: &str = "2026-01-02T00:00:00Z";
 const TRACKING: &str = "6f1c2b9e-3d4a-4e8b-9a57-0c2d8e1f4b6a";
 const TOKEN: &str = "synthetic-only";
 const ISSUE: &str = "/repos/acme/widgets/issues/123/comments";
@@ -85,7 +87,7 @@ fn config(case: Case) -> SimulatorConfig {
         comments: json!({
             "canonicalOwnership":true,"issueComments":rows, "reviewComments":[comment(5001),nested],
             "bearerUsers":[{"token":TOKEN,"login":"writer"}],
-            "faults":faults, "now":"2026-01-02T00:00:00Z"
+            "faults":faults, "now":NOW
         }),
     }
 }
@@ -183,16 +185,40 @@ async fn invoke(binary: &Path, origin: &str, case: Case) -> Result<Value> {
     Ok(document)
 }
 
-async fn check_rows(origin: &str, case: Case, result: &Value) -> Result<()> {
+async fn read_page(
+    origin: &str,
+    case: Case,
+) -> Result<(Vec<Value>, DateTime<chrono::FixedOffset>)> {
     let client = Octocrab::builder().base_uri(origin)?.build()?;
     let (route, page) = if case == Case::Inline {
         (REVIEW, 1)
     } else {
         (ISSUE, 2)
     };
-    let rows: Vec<Value> = client
-        .get(route, Some(&[("per_page", 100), ("page", page)]))
+    let response = client
+        ._get(format!("{route}?per_page=100&page={page}"))
         .await?;
+    assert_eq!(
+        response.status(),
+        http::StatusCode::OK,
+        "independent list failed"
+    );
+    let date = response
+        .headers()
+        .get(http::header::DATE)
+        .ok_or("missing Date")?;
+    let clock = DateTime::parse_from_rfc2822(date.to_str()?)?;
+    assert_eq!(
+        clock,
+        DateTime::parse_from_rfc3339(NOW)?,
+        "unexpected server clock"
+    );
+    let rows: Vec<Value> = serde_json::from_str(&client.body_to_string(response).await?)?;
+    Ok((rows, clock))
+}
+
+async fn check_rows(origin: &str, case: Case, result: &Value) -> Result<()> {
+    let (rows, clock) = read_page(origin, case).await?;
     let mut matches = rows.iter().filter(|row| {
         row.get("body")
             .and_then(Value::as_str)
@@ -204,6 +230,17 @@ async fn check_rows(origin: &str, case: Case, result: &Value) -> Result<()> {
     }
     let stored = matches.next().ok_or("missing tracked reply")?;
     assert!(matches.next().is_none(), "duplicate tracked reply");
+    for field in ["created_at", "updated_at"] {
+        let timestamp = stored
+            .get(field)
+            .and_then(Value::as_str)
+            .ok_or("missing write timestamp")?;
+        assert_eq!(
+            DateTime::parse_from_rfc3339(timestamp)?,
+            clock,
+            "{field} differs from HTTP Date"
+        );
+    }
     let id = stored
         .get("id")
         .and_then(Value::as_u64)

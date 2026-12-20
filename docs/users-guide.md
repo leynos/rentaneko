@@ -77,13 +77,17 @@ operating system selects a free port. Dropping the handle closes its standard
 input and reaps the child. For a test that checks the complete request trace,
 call `shutdown().await` and inspect the returned observation snapshot. The
 snapshot retains the most recent 1,024 requests. Check `lost` before relying on
-exact counts. Each event contains a sequence number, method, route template and
-status. Diagnostic categories describe discarded lines without their payloads.
+exact counts. Discarding a truncated or oversized frame sets `lost` even when
+no later event arrives. Each event contains a sequence number, method, route
+template and status. Diagnostic categories describe discarded lines without
+their payloads.
 
 Startup waits up to ten seconds for readiness. Shutdown closes stdin and allows
-three seconds for graceful exit, then up to one second to reap a killed child.
-Each reader has a one-second drain limit. Explicit shutdown reports
-unsuccessful exits and incomplete drains. Drop performs best-effort cleanup.
+three seconds for graceful exit. On Unix, a child that ignores stdin closure
+receives `SIGTERM` and has one more second to exit. Forced termination allows
+up to one second for reaping. Each reader has a one-second drain limit.
+Explicit shutdown reports non-zero exits, forced kills and incomplete drains.
+Drop performs best-effort cleanup.
 
 <!-- tested-example: simulator-lifecycle -->
 ```rust,ignore,standalone_crate

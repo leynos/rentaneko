@@ -13,6 +13,7 @@ use tempfile::TempDir;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const GRACEFUL_TIMEOUT: Duration = Duration::from_secs(3);
+const TERMINATION_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_REQUESTS: usize = 1024;
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const MAX_DIAGNOSTIC_BYTES: usize = 16 * 1024;
@@ -289,20 +290,10 @@ impl Simulator {
 
     fn stop(&mut self) -> Result<(), SimulatorError> {
         self.stdin.take();
-        let Some(mut child) = self.child.take() else {
+        let Some(child) = self.child.take() else {
             return Ok(());
         };
-        let deadline = Instant::now() + GRACEFUL_TIMEOUT;
-        let exited_cleanly = loop {
-            if let Some(status) = child.try_wait()? {
-                break status.success();
-            }
-            if Instant::now() >= deadline {
-                force_reap(child)?;
-                break true;
-            }
-            thread::sleep(Duration::from_millis(10));
-        };
+        let exited_cleanly = process::stop_child(child)?;
         let stdout_finished = join_reader(self.stdout_reader.take());
         let stderr_finished = join_reader(self.stderr_reader.take());
         if !stdout_finished || !stderr_finished {
@@ -322,40 +313,6 @@ fn runner_pipe_error(message: &'static str) -> SimulatorError {
     }
 }
 
-fn force_reap(mut child: Child) -> Result<(), SimulatorError> {
-    kill_group(&child);
-    child.kill()?;
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while child.try_wait()?.is_none() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(5));
-    }
-    if child.try_wait()?.is_none() {
-        thread::spawn(move || {
-            drop(child.wait());
-        });
-        return Err(SimulatorError::Shutdown(
-            "forced child did not reap within deadline",
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn kill_group(child: &Child) {
-    use nix::{
-        sys::signal::{Signal, kill},
-        unistd::Pid,
-    };
-    if let Ok(pid) = i32::try_from(child.id()) {
-        match kill(Pid::from_raw(-pid), Signal::SIGKILL) {
-            Ok(()) | Err(_) => {}
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn kill_group(_child: &Child) {}
-
 fn join_reader(reader: Option<thread::JoinHandle<()>>) -> bool {
     if let Some(handle) = reader {
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -371,6 +328,7 @@ impl Drop for Simulator {
     fn drop(&mut self) { drop(self.stop()); }
 }
 
+mod process;
 mod protocol;
 use protocol::read_stdout;
 #[cfg(test)]

@@ -83,6 +83,11 @@ passed the same live tests and all five vk cases from a fresh installation. It
 also passed the executable guide test. This revision uses shared comment tables
 and protects raw request logs before any application handlers run.
 
+The second Core repair, `daed3333f52713d1e094164189d176e2425ad98a`, passed the
+independent frozen-install suite and the real vk example with the clock
+assertion enabled. Octocrab now reads the HTTP Date on its list response and
+compares the instant with both timestamps for each stored reply.
+
 ## Context and orientation
 
 At `179bdee0`, `src/lib.rs` is a stub. Read `tests/checkpoint_support/mod.rs`

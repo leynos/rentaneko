@@ -4,7 +4,7 @@
   "workspaces": {
     "": {
       "dependencies": {
-        "simulacat-core": "github:leynos/simulacat-core#5ea02f753b1770d0ace3c820e06f818d98e3d573",
+        "simulacat-core": "github:leynos/simulacat-core#daed3333f52713d1e094164189d176e2425ad98a",
       },
     },
   },
@@ -261,7 +261,7 @@
 
     "side-channel-weakmap": ["side-channel-weakmap@1.0.2", "", { "dependencies": { "call-bound": "^1.0.2", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.5", "object-inspect": "^1.13.3", "side-channel-map": "^1.0.1" } }, "sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A=="],
 
-    "simulacat-core": ["simulacat-core@github:leynos/simulacat-core#5ea02f7", { "dependencies": { "@faker-js/faker": "^10.5.0", "@graphql-tools/utils": "^12.0.3", "@simulacrum/foundation-simulator": "^0.8.0", "assert-ts": "^0.3.4", "express": "^5.2.1", "graphql": "^17.0.2", "graphql-yoga": "^5.21.2", "zod": "^4.6.7" }, "bin": "bin/start.cjs" }, "leynos-simulacat-core-5ea02f7", "sha512-qXdG/tcsvrOXQA8D2DBay380aO/OVDzAnfOVFOtn1uY+w4lDd0Fl0KVqUFvvvD6a7a2e9iY+t+XgtVBvCDw9IA=="],
+    "simulacat-core": ["simulacat-core@github:leynos/simulacat-core#daed333", { "dependencies": { "@faker-js/faker": "^10.5.0", "@graphql-tools/utils": "^12.0.3", "@simulacrum/foundation-simulator": "^0.8.0", "assert-ts": "^0.3.4", "express": "^5.2.1", "graphql": "^17.0.2", "graphql-yoga": "^5.21.2", "zod": "^4.6.7" }, "bin": "bin/start.cjs" }, "leynos-simulacat-core-daed333", "sha512-E2JsqtLeQ2N/cE+kEnHP4Kdyyfd2iLEgzyRlvFAnvMzKkkZrYxY2tD6xwxEyADOMLfaCVZdM3nqBbR+HKHBpdQ=="],
 
     "starfx": ["starfx@0.16.1", "", { "dependencies": { "effection": "^4", "immer": "^11.1.3", "reselect": "^5.1.1" }, "peerDependencies": { "react": ">=18", "react-dom": ">=18", "react-redux": "^9" }, "optionalPeers": ["react", "react-dom", "react-redux"] }, "sha512-qYAGHJJCYkBChTu9ZSmNTdzvNMDC0Hds+ecNh3TpTSCIqCi15U2+CJ+jI37b6TZuPG76+CUxFbzP+BA+qUb1TQ=="],
 

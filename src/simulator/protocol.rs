@@ -25,7 +25,13 @@ pub(super) fn read_stdout(
     let mut reader = BufReader::new(stdout);
     loop {
         let line = match read_line_bounded(&mut reader) {
-            Ok(Some(line)) => line,
+            Ok(Some(LineFrame::Complete(line))) => line,
+            Ok(Some(LineFrame::Discarded)) => {
+                // The missing frame might have been a request with no successor.
+                mark_lost(events);
+                record_diagnostic(events, "discarded oversized or incomplete frame");
+                continue;
+            }
             Ok(None) => break,
             Err(_) => {
                 mark_lost(events);
@@ -78,7 +84,12 @@ fn runner_failure(value: &Value) -> ReadinessFailure {
     }
 }
 
-fn read_line_bounded(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+enum LineFrame {
+    Complete(String),
+    Discarded,
+}
+
+fn read_line_bounded(reader: &mut impl BufRead) -> io::Result<Option<LineFrame>> {
     let mut bytes = Vec::new();
     // Read one extra byte to distinguish a complete frame at the limit
     // from an oversized frame. Discard the remainder without buffering it.
@@ -89,12 +100,14 @@ fn read_line_bounded(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     }
     if bytes.last() != Some(&b'\n') {
         reader.skip_until(b'\n')?;
-        return Ok(Some(String::new()));
+        return Ok(Some(LineFrame::Discarded));
     }
     if count > MAX_LINE_BYTES {
-        return Ok(Some(String::new()));
+        return Ok(Some(LineFrame::Discarded));
     }
-    Ok(Some(String::from_utf8(bytes).unwrap_or_default()))
+    Ok(Some(
+        String::from_utf8(bytes).map_or(LineFrame::Discarded, LineFrame::Complete),
+    ))
 }
 
 fn record_diagnostic(events: &Arc<Mutex<ObservationSnapshot>>, category: &str) {
