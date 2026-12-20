@@ -247,7 +247,8 @@ impl Simulator {
     pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError>;
     pub fn base_uri(&self) -> &str;
     pub const fn installation_id(&self) -> u64;
-    pub fn observations(&self) -> ObservationSnapshot;
+    pub async fn start_with_runner(config: SimulatorConfig, command: Command) -> Result<Self, SimulatorError>;
+    pub fn observations(&self) -> Result<ObservationSnapshot, SimulatorError>;
     pub async fn shutdown(self) -> Result<ObservationSnapshot, SimulatorError>;
 }
 ```
@@ -258,9 +259,12 @@ checkpoint. Request observations contain only sequence, method, route and
 status, with a loss indicator and bounded categories of discarded lines.
 
 The implementation should also own the child process and temporary directory,
-but those fields remain private. `Simulator::start` is the single lifecycle
-authority. Convenience types may compose `Simulator`, but they must not add a
-second process-start or teardown path.
+but those fields remain private. `Simulator::start` selects the bundled runner
+and delegates to `Simulator::start_with_runner`. Both share one lifecycle. The
+default resolves the private script relative to the package root, so tests run
+independently of the caller's working directory. A caller using a relocated
+runner can supply a trusted command explicitly. Convenience types may compose
+`Simulator`, but they must not add a second process-start or teardown path.
 
 `Drop` is synchronous, so it must not depend on `.await`. It should close the
 parent-side stdin pipe, send graceful termination when the process is still
@@ -375,7 +379,9 @@ failures and preserves their I/O sources. Readiness failures distinguish
 `ReadinessTimeout`, `PrematureExit`, `MalformedReadiness` and `RunnerRefusal`.
 Diagnostics retain bounded categories of discarded output. They omit raw
 events, standard error and credentials. `Cancelled` and `Task` describe
-interrupted startup and worker failure. Cleanup uses `Io` and `Shutdown`.
+interrupted startup and worker failure. `ObservationPoisoned` prevents a failed
+observation read from being mistaken for empty history. Cleanup uses `Io` and
+`Shutdown`.
 
 A later Octocrab convenience wrapper will need its own errors for rejected base
 URIs, client construction and unavailable installation tokens.

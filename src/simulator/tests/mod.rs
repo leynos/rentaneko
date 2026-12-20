@@ -50,8 +50,8 @@ fn malformed_known_events_do_not_create_a_server() {
 fn unknown_event_and_additive_fields_are_classified() {
     let lines = concat!(
         "{\"version\":1,\"event\":\"future\"}\n",
-        "{\"version\":1,\"event\":\"listening\",\"host\":\"127.0.0.1\",\"port\":1234,\"extension\"\
-         :true}\n",
+        "{\"version\":1,\"event\":\"listening\",\"host\":\"127.0.0.1\",\"port\":1234,\"extension\"",
+        ":true}\n",
     );
     let (tx, rx) = mpsc::channel();
     let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
@@ -130,9 +130,11 @@ fn forced_shutdown_reaps_child_ignoring_stdin() {
     let mut command = Command::new("sh");
     command.args([
         "-c",
-        "printf '%s\\n' \
-         '{\"version\":1,\"event\":\"listening\",\"host\":\"127.0.0.1\",\"port\":4321}'; trap '' \
-         TERM; exec sleep 30",
+        concat!(
+            "printf '%s\\n' ",
+            "'{\"version\":1,\"event\":\"listening\",\"host\":\"127.0.0.1\",\"port\":4321}'; ",
+            "trap '' TERM; exec sleep 30",
+        ),
     ]);
     let mut runner = Simulator::start_with_command(
         &SimulatorConfig::default(),
@@ -161,8 +163,8 @@ fn reader_keeps_request_after_readiness() {
     let input = concat!(
         "noise\n",
         "{\"version\":1,\"event\":\"listening\",\"host\":\"127.0.0.1\",\"port\":4567}\n",
-        "{\"version\":1,\"event\":\"request\",\"sequence\":1,\"method\":\"POST\",\"route\":\"/\
-         repos/a/b/issues/1/comments\",\"status\":201}\n"
+        "{\"version\":1,\"event\":\"request\",\"sequence\":1,\"method\":\"POST\",\"route\":\"/",
+        "repos/a/b/issues/1/comments\",\"status\":201}\n"
     );
     let (tx, rx) = mpsc::channel();
     let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
@@ -192,7 +194,10 @@ async fn cancelling_startup_does_not_leave_a_child() {
     command
         .args(["-c", r#"echo $$ > "$1"; exec sleep 30"#, "probe"])
         .arg(&pid_path);
-    let task = tokio::spawn(Simulator::launch(SimulatorConfig::default(), command));
+    let task = tokio::spawn(Simulator::start_with_runner(
+        SimulatorConfig::default(),
+        command,
+    ));
     let deadline = Instant::now() + Duration::from_secs(2);
     while pid_dir
         .read_to_string("child.pid")
@@ -363,6 +368,7 @@ cat >/dev/null"#,
 }
 
 mod frame_loss;
+mod property;
 mod startup_errors;
 
 mod shutdown_signals;

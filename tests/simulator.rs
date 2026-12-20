@@ -188,7 +188,26 @@ async fn verify_write(state: &mut State) -> Result<(), Error> {
         Some(&json!("payload-sentinel")),
         "stored body changed"
     );
+    timeout(LIMIT, async {
+        while server.observations()?.requests.len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+    let observed = server.observations()?;
+    let mut independent = server.observations()?;
+    independent.requests.clear();
+    assert_eq!(
+        server.observations()?.requests,
+        observed.requests,
+        "reads must leave the log intact"
+    );
     let trace = server.shutdown().await?;
+    assert_eq!(
+        trace.requests, observed.requests,
+        "shutdown changed the drained log"
+    );
     assert!(!trace.lost, "incomplete evidence");
     let events: Vec<_> = trace
         .requests
@@ -255,6 +274,7 @@ async fn signal_closes_listener(#[case] signal: nix::sys::signal::Signal) -> Res
 }
 
 #[rstest::rstest]
+#[case::oversized(json!({"padding": "must-stay-private".repeat(500_000)}))]
 #[case::wrong_version(json!({"version":2}))]
 #[case::array_seed(json!({"initialState":[]}))]
 #[case::negative_port(json!({"bind":{"host":"127.0.0.1","port":-1}}))]
@@ -272,8 +292,9 @@ async fn invalid_config_is_redacted(#[case] patch: Value) -> Result<(), Error> {
     let (_file, mut child) = launch(&config)?;
     let _stdin = child.stdin.take().ok_or("missing stdin")?;
     let output = timeout(LIMIT, child.wait_with_output()).await??;
-    assert!(!output.status.success(), "invalid configuration accepted");
+    assert_eq!(output.status.code(), Some(1), "incorrect refusal exit");
     let event: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(event.get("version"), Some(&json!(1)), "invalid protocol");
     assert_eq!(
         event.get("event"),
         Some(&json!("error")),

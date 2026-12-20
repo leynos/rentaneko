@@ -71,6 +71,7 @@ fn stubborn_listener() -> Result<(TempDir, cap_std::fs::Dir, Simulator), Box<dyn
         "-e",
         r"
       const mark = name => require('node:fs').writeFileSync(name, 'seen');
+      require('node:fs').writeFileSync('pid', String(process.pid));
       process.on('SIGTERM', () => mark('term'));
       process.stdin.on('end', () => mark('eof'));
       process.stdin.resume();
@@ -101,7 +102,10 @@ fn forced_kill_reaps_listener() {
 
     let (_directory, markers, mut runner) = stubborn_listener().expect("start a bound listener");
     let pid = Pid::from_raw(
-        i32::try_from(runner.child.as_ref().expect("missing runner").id())
+        markers
+            .read_to_string("pid")
+            .expect("listener PID")
+            .parse()
             .expect("valid process ID"),
     );
     let address: SocketAddr = runner
@@ -142,4 +146,142 @@ fn forced_kill_reaps_listener() {
         begun.elapsed() < Duration::from_secs(7),
         "forced termination and reconnect exceeded the deadline"
     );
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+fn shutdown_signals_the_grandchild_too() {
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+
+    let directory = tempfile::tempdir().expect("private grandchild marker directory");
+    let markers =
+        cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
+            .expect("open grandchild marker directory");
+    let mut command = Command::new("sh");
+    // The shell must reap its own child. If only the leader receives TERM,
+    // clean up the survivor and report failure instead of orphaning it.
+    command.current_dir(directory.path()).args([
+        "-c",
+        r#"
+        on_term() {
+            for tick in 1 2 3 4 5; do
+                if ! kill -0 "$child" 2>/dev/null; then
+                    wait "$child" 2>/dev/null
+                    exit 0
+                fi
+                sleep 0.05
+            done
+            kill -KILL "$child" 2>/dev/null
+            wait "$child" 2>/dev/null
+            exit 7
+        }
+        trap on_term TERM
+        sleep 30 &
+        child=$!
+        printf '%s' "$child" > grandchild.pid
+        printf '%s\n' '{"version":1,"event":"listening","host":"127.0.0.1","port":4321}'
+        wait "$child"
+    "#,
+    ]);
+    let mut runner = Simulator::start_with_command(
+        &SimulatorConfig::default(),
+        command,
+        Duration::from_secs(2),
+        mpsc::channel(),
+    )
+    .expect("start group leader and grandchild");
+    let pid = Pid::from_raw(
+        markers
+            .read_to_string("grandchild.pid")
+            .expect("grandchild marker")
+            .parse()
+            .expect("numeric grandchild pid"),
+    );
+    assert_eq!(
+        kill(pid, None),
+        Ok(()),
+        "grandchild must be alive before shutdown"
+    );
+    let stopped = runner.stop();
+    assert_eq!(
+        kill(pid, None),
+        Err(Errno::ESRCH),
+        "leader must reap the grandchild before shutdown returns"
+    );
+    stopped.expect("group TERM must reach the grandchild without rescue");
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[tokio::test]
+async fn poisoned_history_is_never_reported_as_empty() {
+    let mut command = Command::new("sh");
+    command.args(["-c",r#"echo '{"version":1,"event":"listening","host":"127.0.0.1","port":1234}'; cat >/dev/null"#]);
+    let runner = Simulator::start_with_runner(SimulatorConfig::default(), command)
+        .await
+        .expect("start a quiet runner");
+    let history = Arc::clone(&runner.observations);
+    let failed = thread::spawn(move || {
+        let _guard = history.lock().expect("history must start unpoisoned");
+        std::panic::resume_unwind(Box::new("poison the history mutex"));
+    })
+    .join();
+    assert!(failed.is_err(), "writer must unwind while holding the lock");
+    for attempt in 1..=2 {
+        assert!(
+            matches!(
+                runner.observations(),
+                Err(SimulatorError::ObservationPoisoned)
+            ),
+            "read {attempt} must expose the poisoned lock"
+        );
+    }
+    assert!(
+        matches!(
+            runner.shutdown().await,
+            Err(SimulatorError::ObservationPoisoned)
+        ),
+        "shutdown must propagate history failure"
+    );
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::successful_leader("0", true)]
+#[case::failed_leader("7", false)]
+fn early_exit_drains_inherited_pipes(#[case] code: &str, #[case] successful: bool) {
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        r#"trap '' TERM
+           sleep 9 &
+           printf '%s\n' '{"version":1,"event":"listening","host":"127.0.0.1","port":4321}'
+           exit "$1""#,
+        "runner",
+        code,
+    ]);
+    let mut runner = Simulator::start_with_command(
+        &SimulatorConfig::default(),
+        command,
+        Duration::from_secs(2),
+        mpsc::channel(),
+    )
+    .expect("announce readiness before exiting");
+    let started = Instant::now();
+    let stopped = runner.stop();
+    assert!(
+        started.elapsed() < Duration::from_secs(7),
+        "shutdown must finish before the helper exits naturally"
+    );
+    if successful {
+        stopped.expect("helper must release the pipes without changing the leader status");
+    } else {
+        assert!(
+            matches!(
+                stopped,
+                Err(SimulatorError::Shutdown("runner exited unsuccessfully"))
+            ),
+            "preserve the failed exit status after draining inherited pipes"
+        );
+    }
 }

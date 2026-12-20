@@ -53,7 +53,8 @@ fn read_body<'a>(
         let (_, text) = lines
             .next()
             .ok_or_else(|| format!("unterminated example {id}"))?;
-        if text.trim() == "```" {
+        let fence = text.trim_start_matches(' ');
+        if text.len() - fence.len() <= 3 && fence.trim_end_matches([' ', '\t']) == "```" {
             break;
         }
         if text.trim_start().starts_with("```") {

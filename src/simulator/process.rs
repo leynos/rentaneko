@@ -16,42 +16,54 @@ use super::{
 ///
 /// # Parameters
 /// * `child` is the exclusively owned runner process.
+/// * `drained` reports whether both protocol readers finished.
 ///
 /// # Returns
-/// True only for a successful exit before forced termination.
+/// True if the runner itself exited successfully, even if a helper needed force.
 ///
 /// # Errors
 /// Returns an error if waiting or force reaping fails.
-pub(super) fn stop_child(mut child: Child) -> Result<bool, SimulatorError> {
-    if let Some(status) = wait_until(&mut child, Instant::now() + GRACEFUL_TIMEOUT)? {
+pub(super) fn stop_child(
+    mut child: Child,
+    drained: impl Fn() -> bool,
+) -> Result<bool, SimulatorError> {
+    if let Some(status) = wait_until(&mut child, Instant::now() + GRACEFUL_TIMEOUT, &drained)? {
         return Ok(status.success());
     }
     // Give a process that ignored stdin one bounded chance to handle SIGTERM.
     send_group_signal(&child, TerminationSignal::Graceful);
-    if let Some(status) = wait_until(&mut child, Instant::now() + TERMINATION_TIMEOUT)? {
+    if let Some(status) = wait_until(&mut child, Instant::now() + TERMINATION_TIMEOUT, &drained)? {
         return Ok(status.success());
     }
-    force_reap(child)?;
-    Ok(false)
+    force_reap(child)
 }
 
-fn force_reap(mut child: Child) -> Result<(), SimulatorError> {
+fn force_reap(mut child: Child) -> Result<bool, SimulatorError> {
     send_group_signal(&child, TerminationSignal::Force);
     child.kill()?;
-    if wait_until(&mut child, Instant::now() + Duration::from_secs(1))?.is_none() {
-        thread::spawn(move || {
-            drop(child.wait());
-        });
-        return Err(SimulatorError::Shutdown(
-            "forced child did not reap within deadline",
-        ));
+    let deadline = Instant::now() + Duration::from_secs(1);
+    if let Some(status) = wait_until(&mut child, deadline, &|| true)? {
+        return Ok(status.success());
     }
-    Ok(())
+    thread::spawn(move || {
+        drop(child.wait());
+    });
+    Err(SimulatorError::Shutdown(
+        "forced child did not reap within deadline",
+    ))
 }
 
-fn wait_until(child: &mut Child, deadline: Instant) -> Result<Option<ExitStatus>, SimulatorError> {
+fn wait_until(
+    child: &mut Child,
+    deadline: Instant,
+    drained: &impl Fn() -> bool,
+) -> Result<Option<ExitStatus>, SimulatorError> {
     loop {
-        if let Some(status) = child.try_wait()? {
+        // Keep the leader unreaped while a helper can still own either pipe.
+        // This reserves the group ID until escalation is no longer needed.
+        if drained()
+            && let Some(status) = child.try_wait()?
+        {
             return Ok(Some(status));
         }
         if Instant::now() >= deadline {

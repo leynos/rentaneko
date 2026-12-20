@@ -36,6 +36,14 @@ available. `make audit` derives the Rust workspace root with `cargo metadata`,
 logs workspace member manifests, and runs `cargo audit` once from the workspace
 root. `make coverage` uses `cargo llvm-cov` with `lld`.
 
+Install Bun 1.3.12 or newer and run `bun install --frozen-lockfile` to install
+the pinned Simulacat Core revision. Run `make test-live` before merging
+simulator changes. It exercises the published guide, the live simulator
+protocol, forced termination with a real listener and both Octocrab scenarios.
+Run `cargo run --example reply_simulation -- /absolute/path/to/vk` to verify
+the client contract with a local vk binary that supports `reply`. The example
+isolates credentials and uses loopback endpoints.
+
 The test suite runs once per pull request, in `ci.yml`'s coverage step. That
 step runs the same tests `make test` runs except the doctests, which
 `build-test` runs in a step of its own with
@@ -110,46 +118,48 @@ dependency.
 
 ## Prototype API Boundaries
 
-The prototype API is constructor-shaped. `Simulator::start` is the single
-lifecycle authority for the Bun child process, temporary configuration, base
-URI, and seeded installation ID. Higher-level helpers must compose that handle
-rather than spawning or tearing down another simulator process.
+The prototype API is constructor-shaped. `Simulator::start` delegates to
+`Simulator::start_with_runner`, the single lifecycle authority for the Bun
+child process, temporary configuration, base URI, and seeded installation ID.
+Higher-level helpers must compose that handle rather than spawning or tearing
+down another simulator process.
 
-`OctocrabFixture` is a thin convenience wrapper around `Simulator` and a real
-`octocrab::Octocrab` client. It exists to keep Podbot's first integration test
-small, but its long-term stability remains a design question until the Podbot
-call site proves that the wrapper earns a public API surface.
+The proposed `OctocrabFixture` would be a thin convenience wrapper around
+`Simulator` and a real `octocrab::Octocrab` client. It would keep Podbot's
+first integration test small, but its long-term stability remains a design
+question until the Podbot call site proves that the wrapper earns a public API
+surface.
 
 Rentaneko owns simulator lifecycle and `octocrab` construction only. It must
 not assert Podbot's token-file permissions, temporary-file cleanup, or
 atomic-rename behaviour. Podbot owns those filesystem contracts and should test
 them directly.
 
-### Compatibility checkpoint
+### Simulator internals
 
-The 1.1.1 compatibility checkpoint requires Bun `1.3.11` or newer and the
-checked-in `simulacat-core` dependency. Run the ignored proof with
-`cargo nextest run --run-ignored all -E 'test(octocrab_compatibility)'` to
-recheck the opt-in checkpoint.
+Keep lifecycle changes aligned with the [design](rentaneko-design.md). Write
+the versioned configuration to the private temporary directory before launching
+the owned Bun process. Let the runner bind port zero on IPv4 loopback. Use
+`src/simulator/protocol/mod.rs` to drain newline-delimited JSON (NDJSON)
+through bounded frames. Record diagnostic categories only. Reject invalid
+readiness fields and use the loss flag when the retained request history is
+incomplete.
 
-The Rust test uses the development-only `uselesskey` crate to generate a fresh
-RSA-2048+ RS256 signing key in memory at runtime. It converts the transient
-PKCS#8 representation directly into `jsonwebtoken::EncodingKey` for real
-Octocrab App JWT signing. Private-key material must never be committed,
-persisted, printed, or logged; production and public library APIs must not
-depend on `uselesskey`.
+Keep the stdin pipe open for the lifetime of the handle. Call
+`shutdown().await` for complete observations. The shutdown code in
+`src/simulator/process.rs` allows three seconds after EOF, then sends `SIGTERM`
+to the owned Unix process group and waits one second before a forced kill. Keep
+the leader unreaped while a helper holds either output pipe. This keeps the
+process group identifier reserved until escalation ends. Report the leader’s
+actual exit status even if a helper needed a forced kill. Check for reaping
+within one further second. Keep `Drop` synchronous and best effort. Preserve
+the error categories in `src/simulator/error.rs` for configuration, launch,
+readiness, cancellation, worker failure and shutdown.
 
-The Bun runner installs `SIGINT` and `SIGTERM` handlers before listening. The
-Rust-side teardown path is separate: it sends process-group `SIGTERM`, waits
-for a bounded interval, then force-kills and reaps the child if it is still
-alive. `Drop` remains synchronous and best-effort last-resort cleanup.
-Deterministic checkpoint tests cover readiness and stdout/stderr capture
-cancellation, shutdown, and Unix process-group cleanup. Only the managed
-`Simulator` lifecycle, stdin ownership, and related managed cancellation remain
-deferred to roadmap task 1.3.2.
-
-Delete this subsection once roadmap tasks 1.3.1 and 1.3.2 replace the throwaway
-runner with the owned Bun process and Rust process handle.
+Run the Octocrab checkpoint with the same managed runner. Generate each test
+signing key in memory with the development-only `uselesskey` crate. Pass its
+transient PKCS#8 data directly to `jsonwebtoken::EncodingKey`. Never commit,
+persist or log private key material.
 
 ## Tooling
 

@@ -38,6 +38,9 @@ pub enum SimulatorError {
     /// The background startup task panicked or was cancelled.
     #[error("simulator startup task failed")]
     Task,
+    /// The request history lock was poisoned during a concurrent update.
+    #[error("simulator observation history is unavailable")]
+    ObservationPoisoned,
     /// Shutdown could not confirm complete process or reader cleanup.
     #[error("simulator shutdown failed: {0}")]
     Shutdown(&'static str),

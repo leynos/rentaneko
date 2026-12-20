@@ -16,4 +16,5 @@ describes how to exercise an external `vk reply` binary.
 
 - [Documentation contents](docs/contents.md)
 - [User guide](docs/users-guide.md)
+- [Migration to v0.2.0](docs/v0-2-0-migration-guide.md)
 - [Developer guide](docs/developers-guide.md)

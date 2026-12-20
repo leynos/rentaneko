@@ -5,11 +5,11 @@
 
 use std::{
     env,
-    path::Path,
     process::{Output, Stdio},
     time::Duration,
 };
 
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::fs::{Dir, Permissions, PermissionsExt};
 use chrono::DateTime;
 use octocrab::Octocrab;
@@ -126,7 +126,7 @@ async fn capture(command: &mut Command) -> Result<Output> {
     })
 }
 
-async fn invoke(binary: &Path, origin: &str, case: Case) -> Result<Value> {
+async fn invoke(binary: &Utf8Path, origin: &str, case: Case) -> Result<Value> {
     let home = tempfile::tempdir()?;
     let dir = Dir::open_ambient_dir(home.path(), cap_std::ambient_authority())?;
     dir.create_dir("vk")?;
@@ -134,8 +134,13 @@ async fn invoke(binary: &Path, origin: &str, case: Case) -> Result<Value> {
     dir.write(
         "vk/config.toml",
         format!(
-            "[reply]\ngithub_token_file = '~/token'\nlifecycle_login = 'octocat'\napi_origin = \
-             '{origin}'\n"
+            concat!(
+                "[reply]\n",
+                "github_token_file = '~/token'\n",
+                "lifecycle_login = 'octocat'\n",
+                "api_origin = '{origin}'\n",
+            ),
+            origin = origin,
         ),
     )?;
     for file in ["token", "vk/config.toml"] {
@@ -265,7 +270,7 @@ async fn check_rows(origin: &str, case: Case, result: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn exercise(binary: &Path, case: Case) -> Result<()> {
+async fn exercise(binary: &Utf8Path, case: Case) -> Result<()> {
     let server = Simulator::start(config(case)).await?;
     let origin = server.base_uri();
     let result = invoke(binary, origin, case).await?;
@@ -348,7 +353,9 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     let binary = env::args_os().nth(1).ok_or("expected path to vk")?;
-    let path = Path::new(&binary).canonicalize()?;
+    let path = Utf8PathBuf::from_os_string(binary)
+        .map_err(|_| "vk path must be valid UTF-8")?
+        .canonicalize_utf8()?;
     for case in [
         Case::Preview,
         Case::Replay,

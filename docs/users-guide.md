@@ -71,6 +71,8 @@ full generated workflow locally on Linux.
 
 ## Start a private GitHub simulation
 
+Upgrading from `greet()`? See the [migration guide](v0-2-0-migration-guide.md).
+
 Rust tests can start a local Simulacat Core server with `Simulator::start`.
 Each handle owns its configuration, child process and loopback listener. The
 operating system selects a free port. Dropping the handle closes its standard
@@ -81,6 +83,13 @@ exact counts. Discarding a truncated or oversized frame sets `lost` even when
 no later event arrives. Each event contains a sequence number, method, route
 template and status. Diagnostic categories describe discarded lines without
 their payloads.
+
+Use `Simulator::start_with_runner(config, command)` for a relocated runner.
+Supply a trusted `std::process::Command` with its working directory and
+arguments. Rentaneko appends the private configuration path and owns the pipes.
+For a partial history, call `observations()?`. A poisoned lock reports
+`SimulatorError::ObservationPoisoned`, so an unavailable history cannot be
+mistaken for a successful empty trace.
 
 Startup waits up to ten seconds for readiness. Shutdown closes stdin and allows
 three seconds for graceful exit. On Unix, a child that ignores stdin closure

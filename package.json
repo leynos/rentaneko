@@ -1,10 +1,10 @@
 {
-  "packageManager": "bun@1.3.11",
+  "packageManager": "bun@1.3.12",
   "private": true,
   "engines": {
-    "bun": ">=1.3.11"
+    "bun": ">=1.3.12"
   },
   "dependencies": {
-    "simulacat-core": "github:leynos/simulacat-core#0b0259d463b3054a87a78bade5d5190173843f5f"
+    "simulacat-core": "github:leynos/simulacat-core#1b8a69519aa19c6552dbebf7056fbfaa80610f2d"
   }
 }

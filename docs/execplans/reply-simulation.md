@@ -46,6 +46,12 @@ cover cancellation before readiness. Avoid sleeps as evidence of exit.
 - [x] Verify an immutable published Core revision without a linked checkout.
 - [x] Exercise the guide with rustdoc, classify startup errors, cap both vk
   streams at 1 MiB each and drain protocol output before runner exit.
+- [x] Verify generated request retention, sequence gaps, diagnostic suffixes
+  and line limits. Mutations disabling gap and invalid-event handling failed
+  their regressions. The 12th live case refused an oversized configuration.
+  With the size guard removed, the same valid configuration started a listener.
+- [x] Exercise early runner exit with a helper holding output pipes. Both exit
+  codes failed before the repair and passed after bounded group cleanup.
 
 ## Surprises & discoveries
 
@@ -67,6 +73,9 @@ keep external vk validation explicit so ordinary CI remains self-contained. The
 user authorized execution after review.
 
 ## Outcomes & retrospective
+
+The current pin is Core `1b8a695`. It validates replacement tables before
+accepting comment fixtures.
 
 The Rust process owner and private runner compile. Protocol unit tests pass.
 The first real vk consumer run passed five scenarios against a local Core
@@ -97,7 +106,30 @@ includes upstream tracing protection at `20ea846`.
 Generated noise sequences now precede both reported errors and malformed known
 events. In each case, a subsequent valid readiness frame cannot supply a port.
 The single-router Core revision `0b0259d` passed the independent live suite and
-real vk consumer before pinning.
+real vk consumer before pinning. The first review revision used Core `bd1f1a8`
+and required Bun 1.3.12. With a delayed pipe reader, Bun 1.3.11 delivered
+65,536 of 1,048,576 bytes before exit. Bun 1.3.12 delivered all bytes using the
+same stdout completion callback.
+
+### Recorded acceptance runs
+
+The forced-shutdown and non-zero signal-handler assertions both failed before
+the shutdown status repair. All five shutdown checks then passed. The terminal
+frame regression and generated noise checks passed. No original red run was
+retained for those two checks. The live forced-kill probe observed both
+signals, a reaped child and refused reconnect in 4.05 seconds.
+
+An instrumented copy of the consumer at `48c50c7` printed only counts and exit
+codes with Core `0b0259d`. Counts include the independent Octocrab read. Every
+trace had `lost == false`. The example process itself exited zero.
+
+| Scenario           | vk exit codes | GET | POST |
+| ------------------ | ------------- | --- | ---- |
+| Preview            | 0             | 3   | 0    |
+| Replay on page two | 0, 0          | 9   | 1    |
+| Inline root        | 0, 0          | 8   | 1    |
+| Before storage     | 5             | 5   | 1    |
+| After storage      | 0             | 6   | 1    |
 
 ## Context and orientation
 

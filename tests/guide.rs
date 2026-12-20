@@ -38,3 +38,20 @@ fn rejects_invalid_additions(#[case] addition: &str, #[case] expected: &str) {
         "expected {expected}, received {result:?}"
     );
 }
+
+#[rstest]
+#[case::flush("", true)]
+#[case::three_spaces("   ", true)]
+#[case::four_spaces("    ", false)]
+#[case::tab("\t", false)]
+fn closing_fence_indentation(#[case] indent: &str, #[case] valid: bool) {
+    let document = format!(
+        "<!-- tested-example: demo -->\n```rust,ignore,standalone_crate\nrun();\n{indent}```"
+    );
+    let result = examples(&document);
+    assert_eq!(
+        result.is_ok(),
+        valid,
+        "unexpected closing fence classification for {indent:?}: {result:?}"
+    );
+}

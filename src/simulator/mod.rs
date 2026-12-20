@@ -54,7 +54,7 @@ pub struct RequestObservation {
 pub struct ObservationSnapshot {
     /// Events retained in order.
     pub requests: Vec<RequestObservation>,
-    /// Whether events were lost due to the retention bound.
+    /// Whether eviction, missing events or discarded frames made counts unreliable.
     pub lost: bool,
     /// Bounded categories of discarded lines, without their payloads.
     pub diagnostics: String,
@@ -77,6 +77,7 @@ pub struct Simulator {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ReadinessFailure {
+    StdoutRead(io::ErrorKind),
     PrematureExit,
     MalformedReadiness,
     RunnerRefusal,
@@ -108,10 +109,26 @@ impl Simulator {
         command
             .args(["--conditions", "development", "runner/start.ts"])
             .current_dir(env!("CARGO_MANIFEST_DIR"));
-        Self::launch(config, command).await
+        Self::start_with_runner(config, command).await
     }
 
-    async fn launch(config: SimulatorConfig, command: Command) -> Result<Self, SimulatorError> {
+    /// Start a trusted protocol-compatible runner with caller-selected options.
+    ///
+    /// # Parameters
+    /// * `config` provides the fixtures and comment controls.
+    /// * `command` selects the executable, arguments, environment and working directory. The handle
+    ///   appends a private configuration path, owns the process group on Unix and replaces standard
+    ///   streams with pipes.
+    ///
+    /// # Returns
+    /// The managed handle after the runner announces a loopback listener.
+    ///
+    /// # Errors
+    /// Reports configuration, launch, readiness or observation failures.
+    pub async fn start_with_runner(
+        config: SimulatorConfig,
+        command: Command,
+    ) -> Result<Self, SimulatorError> {
         let channel = mpsc::channel();
         let _cancel = CancelStartup(channel.0.clone());
         tokio::task::spawn_blocking(move || {
@@ -140,11 +157,14 @@ impl Simulator {
     /// # Returns
     /// A snapshot of events received so far. Callers can drain remaining
     /// events through [`Self::shutdown`].
-    #[must_use]
-    pub fn observations(&self) -> ObservationSnapshot {
+    ///
+    /// # Errors
+    /// Returns [`SimulatorError::ObservationPoisoned`] if a writer panicked.
+    pub fn observations(&self) -> Result<ObservationSnapshot, SimulatorError> {
         self.observations
             .lock()
-            .map_or_else(|_| ObservationSnapshot::default(), |events| events.clone())
+            .map(|events| events.clone())
+            .map_err(|_| SimulatorError::ObservationPoisoned)
     }
 
     /// Stop and reap the owned child.
@@ -153,12 +173,12 @@ impl Simulator {
     /// The final snapshot after the child and both readers are cleaned up.
     ///
     /// # Errors
-    /// Returns an error if waiting for the child fails.
+    /// Reports an unclean exit, failed drain or poisoned history.
     pub async fn shutdown(self) -> Result<ObservationSnapshot, SimulatorError> {
         tokio::task::spawn_blocking(move || {
             let mut runner = self;
             runner.stop()?;
-            Ok(runner.observations())
+            runner.observations()
         })
         .await
         .map_err(|_| SimulatorError::Task)?
@@ -170,8 +190,28 @@ impl Simulator {
         startup_timeout: Duration,
         channel: (mpsc::Sender<Ready>, mpsc::Receiver<Ready>),
     ) -> Result<Self, SimulatorError> {
+        let (directory, installation_id) = Self::write_config(config)?;
+        let child = Self::spawn_runner(&mut command, &directory)?;
+        // Cleanup is armed before any further fallible setup.
+        let mut runner = Self {
+            child: Some(child),
+            stdin: None,
+            _directory: directory,
+            base_uri: String::new(),
+            installation_id,
+            observations: Arc::new(Mutex::new(ObservationSnapshot::default())),
+            stdout_reader: None,
+            stderr_reader: None,
+        };
+        let (tx, rx) = channel;
+        runner.drain_pipes(tx)?;
+        let port = runner.wait_ready(&rx, startup_timeout)?;
+        runner.base_uri = format!("http://127.0.0.1:{port}");
+        Ok(runner)
+    }
+
+    fn write_config(config: &SimulatorConfig) -> Result<(TempDir, u64), SimulatorError> {
         let directory = tempfile::tempdir().map_err(SimulatorError::Configuration)?;
-        let path = directory.path().join("config.json");
         let installation_id = config
             .initial_state
             .get("installations")
@@ -189,8 +229,12 @@ impl Simulator {
             .map_err(SimulatorError::Configuration)?;
         file.write_all(serialized.to_string().as_bytes())
             .map_err(SimulatorError::Configuration)?;
+        Ok((directory, installation_id))
+    }
+
+    fn spawn_runner(command: &mut Command, directory: &TempDir) -> Result<Child, SimulatorError> {
         command
-            .arg(&path)
+            .arg(directory.path().join("config.json"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -203,44 +247,39 @@ impl Simulator {
         let child = command
             .spawn()
             .map_err(|source| SimulatorError::ProcessLaunch { program, source })?;
-        // Cleanup is armed before any further fallible setup.
-        let mut runner = Self {
-            child: Some(child),
-            stdin: None,
-            _directory: directory,
-            base_uri: String::new(),
-            installation_id,
-            observations: Arc::new(Mutex::new(ObservationSnapshot::default())),
-            stdout_reader: None,
-            stderr_reader: None,
-        };
-        let (tx, rx) = channel;
-        runner.drain_pipes(tx)?;
-        let port = match rx.recv_timeout(startup_timeout) {
-            Ok(Ok(port)) => port,
-            Ok(Err(reason)) => return Err(runner.readiness_error(&reason)),
+        Ok(child)
+    }
+
+    fn wait_ready(
+        &self,
+        rx: &mpsc::Receiver<Ready>,
+        timeout: Duration,
+    ) -> Result<u16, SimulatorError> {
+        match rx.recv_timeout(timeout) {
+            Ok(Ok(port)) => Ok(port),
+            Ok(Err(reason)) => Err(self.readiness_error(&reason)),
             Err(_) => {
-                return Err(SimulatorError::ReadinessTimeout(
-                    runner.startup_diagnostics("readiness timed out"),
-                ));
+                Err(self
+                    .startup_diagnostics("readiness timed out", SimulatorError::ReadinessTimeout))
             }
-        };
-        runner.base_uri = format!("http://127.0.0.1:{port}");
-        Ok(runner)
+        }
     }
 
     fn readiness_error(&self, reason: &ReadinessFailure) -> SimulatorError {
         match reason {
-            ReadinessFailure::PrematureExit => SimulatorError::PrematureExit(
-                self.startup_diagnostics("runner exited before readiness"),
+            ReadinessFailure::PrematureExit => self.startup_diagnostics(
+                "runner exited before readiness",
+                SimulatorError::PrematureExit,
             ),
-            ReadinessFailure::MalformedReadiness => SimulatorError::MalformedReadiness(
-                self.startup_diagnostics("invalid readiness event"),
+            ReadinessFailure::MalformedReadiness => self.startup_diagnostics(
+                "invalid readiness event",
+                SimulatorError::MalformedReadiness,
             ),
             ReadinessFailure::RunnerRefusal => {
-                SimulatorError::RunnerRefusal(self.startup_diagnostics("runner reported error"))
+                self.startup_diagnostics("runner reported error", SimulatorError::RunnerRefusal)
             }
             ReadinessFailure::Cancelled => SimulatorError::Cancelled,
+            ReadinessFailure::StdoutRead(kind) => SimulatorError::Io(io::Error::from(*kind)),
         }
     }
 
@@ -281,11 +320,18 @@ impl Simulator {
         Ok(())
     }
 
-    fn startup_diagnostics(&self, reason: &str) -> String {
-        format!(
-            "{reason}; discarded output: {}",
-            self.observations().diagnostics
-        )
+    fn startup_diagnostics(
+        &self,
+        reason: &str,
+        category: fn(String) -> SimulatorError,
+    ) -> SimulatorError {
+        match self.observations() {
+            Ok(snapshot) => category(format!(
+                "{reason}; discarded output: {}",
+                snapshot.diagnostics
+            )),
+            Err(error) => error,
+        }
     }
 
     fn stop(&mut self) -> Result<(), SimulatorError> {
@@ -293,7 +339,12 @@ impl Simulator {
         let Some(child) = self.child.take() else {
             return Ok(());
         };
-        let exited_cleanly = process::stop_child(child)?;
+        let exited_cleanly = process::stop_child(child, || {
+            [&self.stdout_reader, &self.stderr_reader]
+                .into_iter()
+                .flatten()
+                .all(thread::JoinHandle::is_finished)
+        })?;
         let stdout_finished = join_reader(self.stdout_reader.take());
         let stderr_finished = join_reader(self.stderr_reader.take());
         if !stdout_finished || !stderr_finished {
@@ -325,7 +376,10 @@ fn join_reader(reader: Option<thread::JoinHandle<()>>) -> bool {
 }
 
 impl Drop for Simulator {
-    fn drop(&mut self) { drop(self.stop()); }
+    fn drop(&mut self) {
+        // Drop cannot return cleanup errors. Call shutdown to inspect them.
+        drop(self.stop());
+    }
 }
 
 mod process;

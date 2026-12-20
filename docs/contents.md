@@ -13,6 +13,7 @@ documentation set.
   records the backend decision, fail-fast compatibility checkpoint, and
   process-contract requirements.
 - [Roadmap](roadmap.md) sequences the prototype work and deferred extensions.
+- [Migration to v0.2.0](v0-2-0-migration-guide.md) covers the new simulator API.
 - [User guide](users-guide.md) explains how to use the generated project and
   its public build and test commands.
 - [Migrating to composed `RUSTFLAGS`](migrating-to-composed-rustflags.md)
