@@ -53,6 +53,12 @@ cover cancellation before readiness. Avoid sleeps as evidence of exit.
 - [x] Exercise early runner exit with a helper holding output pipes. Both exit
   codes failed before the repair and passed after bounded group cleanup.
 
+- [x] 2026-12-21. Require `SimulatorError::ReadinessTimeout` for a silent
+  child. Read its PID marker, verify `ESRCH` and `ECHILD`, and bound cleanup.
+  Three repetitions of the signal cases passed with an interruptible wait.
+- [x] 2026-12-21. Reproduce the GraphQL schema identity failure and check a
+  real query after installing one GraphQL runtime. All 14 live cases passed.
+
 ## Surprises & discoveries
 
 The live Octocrab write initially retried HTTP 503 and consumed the one-shot
@@ -60,10 +66,9 @@ failure. The test now disables retries explicitly and asserts the first
 response plus an independent read. Cancellation also needs an explicit wake-up
 because aborting a running blocking task does not interrupt it.
 
-The checkpoint already imports the package with Bun's development condition. It
-has a disposable runner and a separate child owner. The library still exposes a
-greeting. Reuse the working import and replace disposable process management
-when the production path satisfies the checkpoint.
+The original checkpoint imported the package with Bun's development condition.
+It had a disposable runner and a separate child owner. The library now owns the
+process and replaces the original greeting.
 
 ## Decision log
 
@@ -72,13 +77,17 @@ On 2026-12-20, keep the runner private as designed. The launcher in Core issue
 keep external vk validation explicit so ordinary CI remains self-contained. The
 user authorized execution after review.
 
+On 2026-12-21, override GraphQL to 16.14.2 in the private runner. Yoga and the
+schema builder must use a single copy. Revisit the override once their
+supported versions overlap. A stale nested copy required a clean install.
+
 ## Outcomes & retrospective
 
 The diagnostic property compares the entire UTF-8 suffix after each entry.
 Eleven focused tests passed. Clearing prior entries in an isolated mutation
 failed on two single-character entries containing an accented e.
 
-The current pin is Core `f0be22c`. It validates replacement tables before
+The current pin is Core `5c67ad5`. It validates replacement tables before
 accepting comment fixtures.
 
 The Rust process owner and private runner compile. Protocol unit tests pass.
@@ -412,3 +421,10 @@ the Bun process, reads bounded observations and shuts down the listener. The
 default suite passed 277 tests and skipped 16. All 13 live simulator tests
 passed, including stdin closure without signals. The real vk binary passed
 preview, replay, inline reply and both failure scenarios.
+
+Review update on 2026-12-21. At `713afe8`, the default suite passed 277 tests
+and skipped 17. All 14 live simulator cases passed, including the GraphQL
+query, listener closure on stdin EOF and the three-event trace across shutdown.
+Both Octocrab cases and the five real vk cases passed. The silent-child test
+requires a timeout, process disappearance and no waitable child. Hosted
+build-test passed for this revision.
