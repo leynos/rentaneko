@@ -132,6 +132,12 @@ omits build output such as `target/`.
 
 ## Ownership boundaries
 
+- Keep Core startup and protocol event emission in the private Bun runner at
+  `runner/start.ts`. It reads the supplied configuration and serves one
+  loopback listener.
+- Keep configuration ownership, readiness checks, observation history and
+  child cleanup in `src/simulator/`. Rust callers interact with the handle
+  without managing runner pipes or signals.
 - Keep Rust library code under `src/`. Add modules below `src/` when a
   feature grows beyond a small entrypoint or crate root.
 - Keep black-box integration tests and externally observable workflow tests
