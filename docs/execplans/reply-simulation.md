@@ -78,7 +78,7 @@ The diagnostic property compares the entire UTF-8 suffix after each entry.
 Eleven focused tests passed. Clearing prior entries in an isolated mutation
 failed on two single-character entries containing an accented e.
 
-The current pin is Core `942187a`. It validates replacement tables before
+The current pin is Core `388665e`. It validates replacement tables before
 accepting comment fixtures.
 
 The Rust process owner and private runner compile. Protocol unit tests pass.

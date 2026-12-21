@@ -84,10 +84,12 @@ no later event arrives. Each event contains a sequence number, method, route
 template and status. Diagnostic categories describe discarded lines without
 their payloads.
 
-Use `Simulator::start_with_runner(config, command)` for a relocated runner.
-Supply a trusted `std::process::Command` with its working directory and
-arguments. Rentaneko appends the private configuration path and owns the pipes.
-For a partial history, call `observations()?`. A poisoned lock reports
+`Simulator::default_runner()` constructs the Bun command with the package
+directory as its working directory. Use
+`Simulator::start_with_runner(config, command)` for a relocated runner. Supply
+a trusted `std::process::Command` with its working directory and arguments.
+Rentaneko appends the private configuration path and owns the pipes. For a
+partial history, call `observations()?`. A poisoned lock reports
 `SimulatorError::ObservationPoisoned`, so an unavailable history cannot be
 mistaken for a successful empty trace.
 
@@ -112,9 +114,11 @@ Startup waits up to ten seconds for readiness. Shutdown closes stdin and allows
 three seconds for graceful exit. On Unix, a child that ignores stdin closure
 receives `SIGTERM` and has one more second to exit. Forced termination allows
 up to one second for reaping. Each reader has a one-second drain limit.
-Explicit shutdown reports non-zero exits, forced kills and incomplete drains.
-Drop performs best-effort cleanup. It cannot report a failure. Call
-`shutdown().await?` explicitly in tests that need to verify cleanup.
+Explicit shutdown reports unsuccessful runner exits and incomplete drains. It
+can succeed when the runner exited successfully but a helper holding an output
+pipe required forced termination. Drop performs best-effort cleanup. It cannot
+report a failure. Call `shutdown().await?` explicitly in tests that need to
+verify cleanup.
 
 <!-- tested-example: simulator-lifecycle -->
 ```rust,ignore,standalone_crate

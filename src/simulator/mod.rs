@@ -105,11 +105,20 @@ impl Simulator {
     /// # Errors
     /// Returns a semantic configuration, launch or readiness error.
     pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError> {
+        Self::start_with_runner(config, Self::default_runner()).await
+    }
+
+    /// Construct the checkout-relative Bun command without starting it.
+    ///
+    /// # Returns
+    /// An editable command for use with [`Self::start_with_runner`].
+    #[must_use]
+    pub fn default_runner() -> Command {
         let mut command = Command::new("bun");
         command
             .args(["--conditions", "development", "runner/start.ts"])
             .current_dir(env!("CARGO_MANIFEST_DIR"));
-        Self::start_with_runner(config, command).await
+        command
     }
 
     /// Start a trusted protocol-compatible runner with caller-selected options.
