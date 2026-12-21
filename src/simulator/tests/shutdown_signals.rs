@@ -221,12 +221,7 @@ async fn poisoned_history_is_never_reported_as_empty() {
         .await
         .expect("start a quiet runner");
     let history = Arc::clone(&runner.observations);
-    let failed = thread::spawn(move || {
-        let _guard = history.lock().expect("history must start unpoisoned");
-        std::panic::resume_unwind(Box::new("poison the history mutex"));
-    })
-    .join();
-    assert!(failed.is_err(), "writer must unwind while holding the lock");
+    poison_history(history);
     for attempt in 1..=2 {
         assert!(
             matches!(

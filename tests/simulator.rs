@@ -248,14 +248,7 @@ async fn ambiguous_write(state: State) {
     assert!(state.first.is_none(), "unfinished shutdown");
 }
 
-#[cfg(unix)]
-#[rstest::rstest]
-#[case::interrupt(nix::sys::signal::Signal::SIGINT)]
-#[case::terminate(nix::sys::signal::Signal::SIGTERM)]
-#[ignore = "requires Bun and Simulacat Core"]
-#[tokio::test]
-async fn signal_closes_listener(#[case] signal: nix::sys::signal::Signal) -> Result<(), Error> {
-    let (_file, mut child) = launch(&runner_config("127.0.0.1"))?;
+async fn ready_listener(child: &mut Child) -> Result<String, Error> {
     let stdout = child.stdout.take().ok_or("missing stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     let line = timeout(LIMIT, lines.next_line())
@@ -268,6 +261,39 @@ async fn signal_closes_listener(#[case] signal: nix::sys::signal::Signal) -> Res
         .ok_or("missing port")?;
     let address = format!("127.0.0.1:{port}");
     drop(TcpStream::connect(&address)?);
+    Ok(address)
+}
+
+#[ignore = "requires Bun and Simulacat Core"]
+#[tokio::test]
+async fn stdin_eof_closes_listener_without_a_signal() -> Result<(), Error> {
+    // Match the grace period before the owner escalates to SIGTERM.
+    const GRACEFUL_TIMEOUT: Duration = Duration::from_secs(3);
+    let (_file, mut child) = launch(&runner_config("127.0.0.1"))?;
+    let address = ready_listener(&mut child).await?;
+    drop(child.stdin.take().ok_or("missing stdin")?);
+    let status = timeout(GRACEFUL_TIMEOUT, child.wait()).await??;
+    if status.code() != Some(0) {
+        return Err(format!("ungraceful EOF shutdown {status}").into());
+    }
+    let Err(error) = TcpStream::connect(address) else {
+        return Err("listener survived EOF".into());
+    };
+    if error.kind() != std::io::ErrorKind::ConnectionRefused {
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::interrupt(nix::sys::signal::Signal::SIGINT)]
+#[case::terminate(nix::sys::signal::Signal::SIGTERM)]
+#[ignore = "requires Bun and Simulacat Core"]
+#[tokio::test]
+async fn signal_closes_listener(#[case] signal: nix::sys::signal::Signal) -> Result<(), Error> {
+    let (_file, mut child) = launch(&runner_config("127.0.0.1"))?;
+    let address = ready_listener(&mut child).await?;
     let pid = i32::try_from(child.id().ok_or("missing PID")?)?;
     let _stdin = child.stdin.take().ok_or("missing stdin")?;
     nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), signal)?;

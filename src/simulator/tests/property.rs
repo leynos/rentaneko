@@ -171,3 +171,24 @@ fn read_failure_is_distinct_from_eof() {
         "error text must not enter diagnostics"
     );
 }
+
+#[test]
+fn poisoned_history_retains_the_first_request_and_marks_loss() {
+    let log = Arc::new(Mutex::new(ObservationSnapshot::default()));
+    poison_history(Arc::clone(&log));
+    let (tx, _rx) = mpsc::channel();
+    let input = format!("{}\n", request(1));
+    let healthy = collect(&input);
+    assert!(!healthy.lost, "the first request has no sequence gap");
+    assert_eq!(healthy.requests.len(), 1, "control must retain the request");
+    read_stdout(Cursor::new(input), &tx, &log);
+    let recovered = log
+        .lock()
+        .expect_err("readers must still detect poisoning")
+        .into_inner();
+    assert!(recovered.lost, "recovery must mark incomplete evidence");
+    assert_eq!(
+        recovered.requests, healthy.requests,
+        "recovery dropped the first request"
+    );
+}

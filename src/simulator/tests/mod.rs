@@ -372,3 +372,12 @@ mod property;
 mod startup_errors;
 
 mod shutdown_signals;
+
+fn poison_history(history: Arc<Mutex<ObservationSnapshot>>) {
+    let failed = thread::spawn(move || {
+        let _guard = history.lock().expect("history must start unpoisoned");
+        std::panic::resume_unwind(Box::new("poison the history mutex"));
+    })
+    .join();
+    assert!(failed.is_err(), "writer must unwind while holding the lock");
+}
