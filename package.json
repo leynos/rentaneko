@@ -5,6 +5,9 @@
     "bun": ">=1.3.12"
   },
   "dependencies": {
-    "simulacat-core": "github:leynos/simulacat-core#c81a7b857083d59abdb2e0990afdf151d2d5b966"
+    "simulacat-core": "github:leynos/simulacat-core#f0be22c59a97540fdc5602e46f2f9917ee43b39c"
+  },
+  "overrides": {
+    "graphql": "16.14.2"
   }
 }

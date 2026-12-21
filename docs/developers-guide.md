@@ -44,6 +44,17 @@ Run `cargo run --example reply_simulation -- /absolute/path/to/vk` to verify
 the client contract with a local vk binary that supports `reply`. The example
 isolates credentials and uses loopback endpoints.
 
+The Bun override pins `graphql` to 16.14.2 for the runner. Core requests
+GraphQL 17, but Yoga 5.21.2 accepts GraphQL 15 or 16. Schema construction and
+execution must share one module instance because Yoga checks the identity of
+the schema class. Revisit the override when both packages support the same
+version. After changing the lockfile, start with a fresh `node_modules` tree if
+Bun retained a stale copy under `graphql-yoga/node_modules/graphql`.
+
+Run `cargo test --test simulator graphql_executes -- --ignored` to check the
+installed runtime. This live test posts a query to `/graphql` and checks the
+returned root type. It also runs under `make test-live`.
+
 The test suite runs once per pull request, in `ci.yml`'s coverage step. That
 step runs the same tests `make test` runs except the doctests, which
 `build-test` runs in a step of its own with

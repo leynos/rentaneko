@@ -343,3 +343,21 @@ async fn invalid_config_is_redacted(#[case] patch: Value) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Exercise schema validation and execution through the runner's installed Yoga runtime.
+#[rstest::rstest]
+#[ignore = "requires Bun and Simulacat Core"]
+#[tokio::test]
+async fn graphql_executes_against_the_core_schema() -> Result<(), Error> {
+    let server = Simulator::start(SimulatorConfig::default()).await?;
+    let client = Octocrab::builder().base_uri(server.base_uri())?.build()?;
+    let query = json!({"query": "query SchemaProbe { __typename }"});
+    let response: Value = timeout(LIMIT, client.post("/graphql", Some(&query))).await??;
+    server.shutdown().await?;
+    assert_eq!(
+        response,
+        json!({"data": {"__typename": "Query"}}),
+        "Yoga must execute the schema created by Core"
+    );
+    Ok(())
+}
