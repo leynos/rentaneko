@@ -6,8 +6,8 @@ Status: IMPLEMENTED
 
 Rust tests can start a private GitHub simulation, point an unmodified client at
 the resulting URL, inspect redacted requests and stop the child. A live
-`vk reply` exercise will show that preview and replay avoid extra writes and
-that recovery finds a stored comment when its acknowledgement failed.
+`vk reply` exercise shows that preview and replay avoid extra writes and that
+recovery finds a stored comment when its acknowledgement failed.
 
 ## Constraints
 
@@ -78,7 +78,7 @@ The diagnostic property compares the entire UTF-8 suffix after each entry.
 Eleven focused tests passed. Clearing prior entries in an isolated mutation
 failed on two single-character entries containing an accented e.
 
-The current pin is Core `099f254`. It validates replacement tables before
+The current pin is Core `c81a7b8`. It validates replacement tables before
 accepting comment fixtures.
 
 The Rust process owner and private runner compile. Protocol unit tests pass.
@@ -400,8 +400,15 @@ Date against the write clock and exercise the client's since filter.
 ## Revision note
 
 Initial draft on 2026-12-20 defines one managed process milestone and a
-separate executable validation command. Review and implementation remain.
+separate executable validation command. Review and implementation were pending
+at that point.
 
 Review update on 2026-12-20 specifies the separate comment option, clock,
 request events and second-page replay to protect parallel fixture work and make
 the cross-repository validation reproducible.
+
+Implementation update on 2026-12-21. EP-M1 is IMPLEMENTED. The Rust handle owns
+the Bun process, reads bounded observations and shuts down the listener. The
+default suite passed 277 tests and skipped 16. All 13 live simulator tests
+passed, including stdin closure without signals. The real vk binary passed
+preview, replay, inline reply and both failure scenarios.

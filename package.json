@@ -5,6 +5,6 @@
     "bun": ">=1.3.12"
   },
   "dependencies": {
-    "simulacat-core": "github:leynos/simulacat-core#099f254c0981d1eeaf8093c1dee43327e4379c6c"
+    "simulacat-core": "github:leynos/simulacat-core#c81a7b857083d59abdb2e0990afdf151d2d5b966"
   }
 }

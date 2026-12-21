@@ -28,6 +28,7 @@ documentation set.
 
 ## Execution plans
 
+- [Manage a seeded Core process for Rust client tests](execplans/reply-simulation.md)
 - [Minimal Octocrab-to-Simulacat compatibility checkpoint (1.1.1)](execplans/1-1-1-minimal-octocrab-to-simulacat-compatibility-check.md)
   records the roadmap task 1.1.1 checkpoint, proving real `octocrab` receives
   `FAKE_GITHUB_TOKEN` and a typed `404` response from a throwaway Simulacat
