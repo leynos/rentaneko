@@ -12,11 +12,13 @@ fn signal_follows_stdin_grace(#[case] mode: &str, #[case] expects_term: bool) {
         cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
             .expect("open the test marker directory");
     let mut command = Command::new("sh");
+    // A foreground sleep can defer the shell trap for the whole TERM window.
+    // The shell can interrupt its wait builtin as soon as the group is signalled.
     command.current_dir(directory.path()).args([
         "-c",
         r#"trap 'printf caught > term-handled; if [ "$1" = fail ]; then exit 7; fi; exit 0' TERM
            printf '%s\n' '{"version":1,"event":"listening","host":"127.0.0.1","port":4321}'
-           if [ "$1" = drain ]; then cat >/dev/null; else while :; do sleep 1; done; fi"#,
+           if [ "$1" = drain ]; then cat >/dev/null; else sleep 30 & wait; fi"#,
         "runner",
         mode,
     ]);

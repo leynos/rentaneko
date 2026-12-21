@@ -97,26 +97,41 @@ fn oversized_noise_is_discarded_before_readiness() {
 }
 
 #[cfg(unix)]
+fn silent_child() -> io::Result<(tempfile::TempDir, cap_std::fs::Dir, Command)> {
+    let directory = tempfile::tempdir()?;
+    let pid_path = directory.path().join("child.pid");
+    let pid_dir =
+        cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())?;
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", r#"echo $$ > "$1"; exec sleep 30"#, "probe"])
+        .arg(pid_path);
+    Ok((directory, pid_dir, command))
+}
+
+#[cfg(unix)]
 #[test]
 fn startup_timeout_reaps_a_silent_child() {
-    let mut command = Command::new("sh");
-    command.args(["-c", "exec sleep 30"]);
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+    let (_directory, pid_dir, command) = silent_child().expect("prepare silent child fixture");
     let begun = Instant::now();
     let result = Simulator::start_with_command(
         &SimulatorConfig::default(),
         command,
-        Duration::from_millis(20),
+        Duration::from_millis(500),
         mpsc::channel(),
     );
     assert!(
-        matches!(
-            result,
-            Err(SimulatorError::ReadinessTimeout(_)
-                | SimulatorError::PrematureExit(_)
-                | SimulatorError::MalformedReadiness(_)
-                | SimulatorError::RunnerRefusal(_))
-        ),
-        "silent child must fail readiness"
+        matches!(result, Err(SimulatorError::ReadinessTimeout(_))),
+        "a live silent child must time out"
+    );
+    let marker = pid_dir.read_to_string("child.pid").expect("child started");
+    let pid = Pid::from_raw(marker.trim().parse().expect("numeric PID"));
+    assert_eq!(kill(pid, None), Err(Errno::ESRCH), "child survived timeout");
+    assert_eq!(
+        nix::sys::wait::waitpid(pid, Some(nix::sys::wait::WaitPidFlag::WNOHANG)),
+        Err(Errno::ECHILD),
+        "timeout must reap the known child"
     );
     assert!(
         begun.elapsed() < Duration::from_secs(6),
@@ -185,15 +200,7 @@ fn reader_keeps_request_after_readiness() {
 #[tokio::test(flavor = "current_thread")]
 async fn cancelling_startup_does_not_leave_a_child() {
     use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
-    let directory = tempfile::tempdir().expect("pid directory");
-    let pid_path = directory.path().join("child.pid");
-    let pid_dir =
-        cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
-            .expect("pid directory capability");
-    let mut command = Command::new("sh");
-    command
-        .args(["-c", r#"echo $$ > "$1"; exec sleep 30"#, "probe"])
-        .arg(&pid_path);
+    let (_directory, pid_dir, command) = silent_child().expect("prepare silent child fixture");
     let task = tokio::spawn(Simulator::start_with_runner(
         SimulatorConfig::default(),
         command,
