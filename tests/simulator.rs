@@ -198,15 +198,24 @@ async fn verify_write(state: &mut State) -> Result<(), Error> {
     let observed = server.observations()?;
     let mut independent = server.observations()?;
     independent.requests.clear();
+    independent.lost = !observed.lost;
+    independent.diagnostics.push_str("local edit");
+    let retained = server.observations()?;
+    assert_eq!(retained.lost, observed.lost, "loss flag changed");
     assert_eq!(
-        server.observations()?.requests,
-        observed.requests,
+        retained.diagnostics, observed.diagnostics,
+        "diagnostics changed"
+    );
+    assert_eq!(
+        retained.requests, observed.requests,
         "reads must leave the log intact"
     );
+    let reread: Vec<Value> = timeout(LIMIT, client.get(ROUTE, None::<&()>)).await??;
+    assert_eq!(reread, rows, "listener state changed after observation");
     let trace = server.shutdown().await?;
-    assert_eq!(
-        trace.requests, observed.requests,
-        "shutdown changed the drained log"
+    assert!(
+        trace.requests.starts_with(&observed.requests),
+        "read-back or shutdown changed earlier events"
     );
     assert!(!trace.lost, "incomplete evidence");
     let events: Vec<_> = trace
@@ -216,7 +225,7 @@ async fn verify_write(state: &mut State) -> Result<(), Error> {
         .collect();
     assert_eq!(
         events,
-        [(1, "POST", 503), (2, "GET", 200)],
+        [(1, "POST", 503), (2, "GET", 200), (3, "GET", 200)],
         "unexpected request sequence"
     );
     assert!(
