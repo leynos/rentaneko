@@ -201,8 +201,8 @@ The contract rules are:
 ## 8. Runner event contract
 
 Runner standard output is newline-delimited JSON (NDJSON), encoded as UTF-8.
-The Rust parser reads one line at a time until it observes a classified event
-or the startup timeout expires.
+The Rust parser reads lines throughout the process lifetime. Only a readiness
+result completes the startup wait. Request events can arrive before readiness.
 
 The parser rules are:
 
@@ -210,8 +210,8 @@ The parser rules are:
   string `event` discriminant;
 - non-JSON lines, JSON values that are not objects, and objects with unknown
   event names are unclassified noise;
-- unclassified lines are ignored for state transitions but retained for error
-  diagnostics;
+- unclassified lines contribute diagnostic categories without retaining raw
+  payloads or changing readiness;
 - additive fields on known events are permitted;
 - the parser must not require the readiness line to be the first line on
   stdout.
@@ -230,6 +230,25 @@ The v1 error event is:
 
 The `listening` event is valid only when `host` is `127.0.0.1` and `port` is a
 positive integer. The Rust handle constructs the base URI from those two fields.
+
+The v1 `request` event records a completed HTTP request.
+
+```json
+{"version":1,"event":"request","sequence":1,"method":"GET","route":"/user","status":200}
+```
+
+The parser in `src/simulator/protocol/event.rs` requires integer version 1, an
+unsigned 64-bit `sequence`, strings for `method` and `route`, and an unsigned
+16-bit `status`. The runner emits a route template. The parser checks the field
+types without enforcing a method list or HTTP status range.
+
+An invalid request event is discarded and sets `ObservationSnapshot.lost`.
+Oversized, incomplete or invalid UTF-8 frames and stdout read failures also
+mark loss. Unknown event names alone do not. The first expected sequence is
+one. Each subsequent expectation increments the last recorded sequence with
+saturation. A mismatch retains the valid event and marks loss. Evicting the
+oldest record also marks loss. Once set, the flag remains true for that
+listener. Consumers cannot infer exact request counts from a lossy snapshot.
 
 ## 9. Rust API skeleton
 
@@ -312,7 +331,7 @@ persisted. The client factory should:
 - convert the runtime-only signing key into `jsonwebtoken::EncodingKey`;
 - call `Octocrab::builder().base_uri(simulator_base_uri)?.app(AppId(1), key)`;
 - build the client inside an active Tokio runtime;
-- return a semantic `RentanekoError` if key parsing, base URI configuration, or
+- return a semantic `SimulatorError` if key parsing, base URI configuration, or
   client construction fails.
 
 The design deliberately avoids `validate_app_credentials` for the first proof.
@@ -339,6 +358,14 @@ concurrent readers, and the invariant that every read returns either the full
 old token or the full new token.
 
 ## 12. Upstream Simulacat Core dependency
+
+The private runner pins Core `5ec27adbd884c11c02e8136cc37ea375ee7f89a6`. Core
+requests GraphQL 17 while Yoga 5.21.2 accepts 15 or 16. The Bun override selects
+`graphql` 16.14.2 so schema creation and execution share a single module
+instance. Revisit it when both dependencies support the same version. The
+[developer guide](developers-guide.md#local-workflow) records installation and
+verification because this temporary dependency constraint changes neither the
+public Rust interface nor the runner protocol.
 
 No Simulacat Core response compatibility change is required for real `octocrab`
 to consume the installation-token response. The recommended upstream item is a
@@ -383,8 +410,8 @@ interrupted startup and worker failure. `ObservationPoisoned` prevents a failed
 observation read from being mistaken for empty history. Cleanup uses `Io` and
 `Shutdown`.
 
-A later Octocrab convenience wrapper will need its own errors for rejected base
-URIs, client construction and unavailable installation tokens.
+A later Octocrab convenience wrapper will need `SimulatorError` variants for
+rejected base URIs, client construction and unavailable installation tokens.
 
 ## 14. Verification strategy
 
