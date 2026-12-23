@@ -1,7 +1,5 @@
 //! Opt-in compatibility checkpoint for real Octocrab against Simulacat Core.
 
-mod checkpoint_support;
-
 use std::io;
 
 use chrono::Duration;
@@ -12,7 +10,8 @@ use octocrab::{
     models::{AppId, InstallationId},
 };
 use pretty_assertions::assert_eq;
-use rstest::{fixture, rstest};
+use rentaneko::{Simulator, SimulatorConfig};
+use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 use secrecy::ExposeSecret;
 use uselesskey::{Factory, RsaFactoryExt, RsaSpec};
@@ -21,7 +20,7 @@ const APP_ID: u64 = 1;
 
 #[derive(Default)]
 struct CheckpointState {
-    server: Option<checkpoint_support::ThrowawayServerGuard>,
+    server: Option<Simulator>,
     client: Option<Octocrab>,
     requested_installation_id: Option<u64>,
     token_result: Option<Result<String, octocrab::Error>>,
@@ -50,49 +49,11 @@ fn checkpoint_state() -> CheckpointState {
     }
 }
 
-#[rstest]
-#[case::valid_listening_line(
-    r#"{"version":1,"event":"listening","host":"127.0.0.1","port":49213}"#,
-    Some(49213)
-)]
-#[case::ignores_error_events(
-    r#"{"version":1,"event":"error","host":"127.0.0.1","port":49213}"#,
-    None
-)]
-#[case::ignores_non_json_noise("Simulacat Core started", None)]
-#[case::requires_loopback_host(
-    r#"{"version":1,"event":"listening","host":"0.0.0.0","port":49213}"#,
-    None
-)]
-#[case::requires_port(r#"{"version":1,"event":"listening","host":"127.0.0.1"}"#, None)]
-#[case::requires_version(r#"{"event":"listening","host":"127.0.0.1","port":49213}"#, None)]
-#[case::rejects_unsupported_version(
-    r#"{"version":2,"event":"listening","host":"127.0.0.1","port":49213}"#,
-    None
-)]
-#[case::rejects_zero_port(
-    r#"{"version":1,"event":"listening","host":"127.0.0.1","port":0}"#,
-    None
-)]
-#[case::rejects_oversized_port(
-    r#"{"version":1,"event":"listening","host":"127.0.0.1","port":70000}"#,
-    None
-)]
-fn parse_listening_port_returns_expected_port(
-    #[case] line: &str,
-    #[case] expected_port: Option<u16>,
-) {
-    assert_eq!(
-        checkpoint_support::parse_listening_port(line),
-        expected_port
-    );
-}
-
 #[given("a throwaway Simulacat Core seeded with installation 2000 for app 1")]
 async fn seeded_throwaway_simulacat_core(
     checkpoint_state: &mut CheckpointState,
 ) -> Result<(), BoxError> {
-    checkpoint_state.server = Some(checkpoint_support::start_throwaway_server().await?);
+    checkpoint_state.server = Some(Simulator::start(SimulatorConfig::default()).await?);
     Ok(())
 }
 

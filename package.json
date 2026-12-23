@@ -1,10 +1,13 @@
 {
-  "packageManager": "bun@1.3.11",
+  "packageManager": "bun@1.3.12",
   "private": true,
   "engines": {
-    "bun": ">=1.3.11"
+    "bun": ">=1.3.12"
   },
   "dependencies": {
-    "simulacat-core": "github:leynos/simulacat-core#79b51f314238d7d602b73fede7bd27b10f206b6e"
+    "simulacat-core": "github:leynos/simulacat-core#5ec27adbd884c11c02e8136cc37ea375ee7f89a6"
+  },
+  "overrides": {
+    "graphql": "16.14.2"
   }
 }

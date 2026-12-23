@@ -37,8 +37,9 @@ atomic rename semantics.
 
 - `GET /app` support is not required for the 3.3.1 proof. Podbot credential
   validation already owns that endpoint, and adding it would widen the spike.
-- Token refresh scheduling, retry policy, request logs, and error injection are
-  deferred until Podbot 3.3.2.
+- Token refresh scheduling and retry policy remain deferred until Podbot
+  3.3.2. The comment simulation exposes bounded observations and configured
+  failures for use by independent clients.
 - Git smart HTTP, `GIT_ASKPASS`, and repository clone verification are deferred
   until Podbot 3.4 and later clone work.
 - Rentaneko does not model GitHub entities itself. Simulacat Core remains the
@@ -177,7 +178,8 @@ configuration shape is:
   "bind": {
     "host": "127.0.0.1",
     "port": 0
-  }
+  },
+  "comments": {}
 }
 ```
 
@@ -188,16 +190,19 @@ The contract rules are:
   state object.
 - `bind.host` is required and must be `127.0.0.1` for the prototype.
 - `bind.port` is required and must be `0`; the runner owns port selection.
+- `comments` optionally seeds issue and review comments, synthetic users,
+  bounded faults and a fixed clock through Simulacat Core.
 - Unknown top-level fields are reserved for future versions and should be
   ignored by the runner when they do not conflict with required fields.
+- Configuration files larger than 8 MiB are rejected before parsing.
 - Missing or invalid required fields must emit an `error` event and exit with a
   non-zero status.
 
 ## 8. Runner event contract
 
 Runner standard output is newline-delimited JSON (NDJSON), encoded as UTF-8.
-The Rust parser reads one line at a time until it observes a classified event
-or the startup timeout expires.
+The Rust parser reads lines throughout the process lifetime. Only a readiness
+result completes the startup wait. Request events can arrive before readiness.
 
 The parser rules are:
 
@@ -205,8 +210,8 @@ The parser rules are:
   string `event` discriminant;
 - non-JSON lines, JSON values that are not objects, and objects with unknown
   event names are unclassified noise;
-- unclassified lines are ignored for state transitions but retained for error
-  diagnostics;
+- unclassified lines contribute diagnostic categories without retaining raw
+  payloads or changing readiness;
 - additive fields on known events are permitted;
 - the parser must not require the readiness line to be the first line on
   stdout.
@@ -226,6 +231,25 @@ The v1 error event is:
 The `listening` event is valid only when `host` is `127.0.0.1` and `port` is a
 positive integer. The Rust handle constructs the base URI from those two fields.
 
+The v1 `request` event records a completed HTTP request.
+
+```json
+{"version":1,"event":"request","sequence":1,"method":"GET","route":"/user","status":200}
+```
+
+The parser in `src/simulator/protocol/event.rs` requires integer version 1, an
+unsigned 64-bit `sequence`, strings for `method` and `route`, and an unsigned
+16-bit `status`. The runner emits a route template. The parser checks the field
+types without enforcing a method list or HTTP status range.
+
+An invalid request event is discarded and sets `ObservationSnapshot.lost`.
+Oversized, incomplete or invalid UTF-8 frames and stdout read failures also
+mark loss. Unknown event names alone do not. The first expected sequence is
+one. Each subsequent expectation increments the last recorded sequence with
+saturation. A mismatch retains the valid event and marks loss. Evicting the
+oldest record also marks loss. Once set, the flag remains true for that
+listener. Consumers cannot infer exact request counts from a lossy snapshot.
+
 ## 9. Rust API skeleton
 
 The first public surface should be constructor-shaped. Consumers can wrap it in
@@ -239,17 +263,27 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    pub async fn start() -> Result<Self, RentanekoError>;
+    pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError>;
     pub fn base_uri(&self) -> &str;
     pub const fn installation_id(&self) -> u64;
-    pub fn octocrab(&self) -> Result<octocrab::Octocrab, RentanekoError>;
+    pub async fn start_with_runner(config: SimulatorConfig, command: Command) -> Result<Self, SimulatorError>;
+    pub fn observations(&self) -> Result<ObservationSnapshot, SimulatorError>;
+    pub async fn shutdown(self) -> Result<ObservationSnapshot, SimulatorError>;
 }
 ```
 
+The configuration provides `initial_state` and `comments` JSON values.
+`SimulatorConfig::default()` includes installation 2000 for the Octocrab
+checkpoint. Request observations contain only sequence, method, route and
+status, with a loss indicator and bounded categories of discarded lines.
+
 The implementation should also own the child process and temporary directory,
-but those fields remain private. `Simulator::start` is the single lifecycle
-authority. Convenience types may compose `Simulator`, but they must not add a
-second process-start or teardown path.
+but those fields remain private. `Simulator::start` selects the bundled runner
+and delegates to `Simulator::start_with_runner`. Both share one lifecycle. The
+default resolves the private script relative to the package root, so tests run
+independently of the caller's working directory. A caller using a relocated
+runner can supply a trusted command explicitly. Convenience types may compose
+`Simulator`, but they must not add a second process-start or teardown path.
 
 `Drop` is synchronous, so it must not depend on `.await`. It should close the
 parent-side stdin pipe, send graceful termination when the process is still
@@ -269,7 +303,7 @@ pub struct OctocrabFixture {
 }
 
 impl OctocrabFixture {
-    pub async fn start() -> Result<Self, RentanekoError>;
+    pub async fn start(config: SimulatorConfig) -> Result<Self, SimulatorError>;
     pub fn client(&self) -> &octocrab::Octocrab;
     pub const fn installation_id(&self) -> u64;
 }
@@ -297,7 +331,7 @@ persisted. The client factory should:
 - convert the runtime-only signing key into `jsonwebtoken::EncodingKey`;
 - call `Octocrab::builder().base_uri(simulator_base_uri)?.app(AppId(1), key)`;
 - build the client inside an active Tokio runtime;
-- return a semantic `RentanekoError` if key parsing, base URI configuration, or
+- return a semantic `SimulatorError` if key parsing, base URI configuration, or
   client construction fails.
 
 The design deliberately avoids `validate_app_credentials` for the first proof.
@@ -325,6 +359,14 @@ old token or the full new token.
 
 ## 12. Upstream Simulacat Core dependency
 
+The private runner pins Core `5ec27adbd884c11c02e8136cc37ea375ee7f89a6`. Core
+requests GraphQL 17 while Yoga 5.21.2 accepts 15 or 16. The Bun override selects
+`graphql` 16.14.2 so schema creation and execution share a single module
+instance. Revisit it when both dependencies support the same version. The
+[developer guide](developers-guide.md#local-workflow) records installation and
+verification because this temporary dependency constraint changes neither the
+public Rust interface nor the runner protocol.
+
 No Simulacat Core response compatibility change is required for real `octocrab`
 to consume the installation-token response. The recommended upstream item is a
 contract test:
@@ -350,8 +392,8 @@ behaviour drifts underneath Rentaneko.
 | Failure                                       | Required behaviour                                                                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Bun is missing                                | Return or skip with a clear diagnostic naming the missing executable.                      |
-| Runner exits before readiness                 | Include captured standard error and the config path in the error.                          |
-| Readiness event is malformed                  | Report the malformed event without hiding preceding output.                                |
+| Runner exits before readiness                 | Report premature exit with bounded diagnostic categories.                                  |
+| Readiness event is malformed                  | Report a malformed event with redacted diagnostics.                                        |
 | Simulator returns 404 for installation `2000` | Treat this as fixture setup failure, not as a Podbot token-writer failure.                 |
 | `octocrab` rejects the base URI               | Return a construction error that includes the URI value.                                   |
 | Child process survives graceful shutdown      | Kill only the owned child process and wait for it; do not inspect or kill other processes. |
@@ -359,21 +401,17 @@ behaviour drifts underneath Rentaneko.
 
 _Table 2: Prototype failure handling._
 
-The semantic error enum should map these cases directly instead of collapsing
-them into one stringly failure. The initial `RentanekoError` variants should
-include:
+The public `SimulatorError` separates `Configuration` and `ProcessLaunch`
+failures and preserves their I/O sources. Readiness failures distinguish
+`ReadinessTimeout`, `PrematureExit`, `MalformedReadiness` and `RunnerRefusal`.
+Diagnostics retain bounded categories of discarded output. They omit raw
+events, standard error and credentials. `Cancelled` and `Task` describe
+interrupted startup and worker failure. `ObservationPoisoned` prevents a failed
+observation read from being mistaken for empty history. Cleanup uses `Io` and
+`Shutdown`.
 
-- `BunUnavailable`;
-- `ConfigWriteFailed`;
-- `RunnerSpawnFailed`;
-- `ReadinessTimeout`;
-- `RunnerExitedBeforeReady`;
-- `MalformedReadinessEvent`;
-- `RunnerErrorEvent`;
-- `BaseUriRejected`;
-- `OctocrabBuildFailed`;
-- `InstallationTokenUnavailable`;
-- `ShutdownFailed`.
+A later Octocrab convenience wrapper will need `SimulatorError` variants for
+rejected base URIs, client construction and unavailable installation tokens.
 
 ## 14. Verification strategy
 
