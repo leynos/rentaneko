@@ -86,3 +86,49 @@ fn check_history(trace: &ObservationSnapshot, case: Case) {
     };
     assert_eq!(writes, expected, "{case:?} POST history");
 }
+
+/// Verify rejection before transport and a single request for a valid issue.
+pub(super) async fn exercise_issue(binary: &Utf8Path) -> Result<()> {
+    let server = Simulator::start(config(Case::Preview)).await?;
+    let invalid = super::process::read_issue(binary, server.base_uri(), "invalid").await?;
+    assert!(
+        !invalid.status.success(),
+        "invalid issue reference succeeded"
+    );
+    assert!(
+        invalid.stdout.is_empty(),
+        "invalid input produced issue output"
+    );
+    assert!(
+        !invalid.stderr.is_empty(),
+        "missing invalid input diagnostic"
+    );
+    let valid = super::process::read_issue(
+        binary,
+        server.base_uri(),
+        "https://github.com/acme/widgets/issues/123",
+    )
+    .await?;
+    let trace = server.shutdown().await?;
+    assert!(!trace.lost, "incomplete issue request history");
+    assert_eq!(
+        trace.requests.len(),
+        1,
+        "only the valid reference should send a request"
+    );
+    let event = trace.requests.first().ok_or("missing GraphQL request")?;
+    assert_eq!(
+        (event.method.as_str(), event.route.as_str(), event.status),
+        ("POST", "/graphql", 200),
+        "unexpected issue request"
+    );
+    assert!(
+        valid.status.success(),
+        "issue read failed: {}",
+        valid.status
+    );
+    let text = String::from_utf8(valid.stdout)?;
+    assert!(text.contains("Fixture title"), "issue title missing");
+    assert!(text.contains("Fixture body"), "issue body missing");
+    Ok(())
+}

@@ -41,8 +41,10 @@ the pinned Simulacat Core revision. Run `make test-live` before merging
 simulator changes. It exercises the published guide, the live simulator
 protocol, forced termination with a real listener and both Octocrab scenarios.
 Run `cargo run --example reply_simulation -- /absolute/path/to/vk` to verify
-the client contract with a local vk binary that supports `reply`. The example
-isolates credentials and uses loopback endpoints.
+the client contract with a local vk binary that supports `issue` and `reply`.
+The example isolates credentials and uses loopback endpoints. It checks that an
+invalid issue reference sends nothing, that a valid read makes one GraphQL
+request, and that its title and body match the seeded issue.
 
 The Bun override pins `graphql` to 16.14.2 for the runner. Core requests
 GraphQL 17, but Yoga 5.21.2 accepts GraphQL 15 or 16. Schema construction and

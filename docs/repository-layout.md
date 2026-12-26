@@ -95,7 +95,7 @@ omits build output such as `target/`.
 - `docs/repository-layout.md`: Documents the repository tree and path
   responsibilities.
 
-- `examples/reply_simulation.rs` runs the opt-in `vk reply` consumer check.
+- `examples/reply_simulation.rs` checks `vk issue` and `vk reply` on request.
   Modules in `examples/reply_simulation/` build fixtures, run the client, read
   back comments and check results.
 - `runner/start.ts` starts the private Bun runner. It binds Core to loopback,

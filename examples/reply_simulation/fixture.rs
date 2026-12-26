@@ -47,7 +47,8 @@ pub(super) fn config(case: Case) -> SimulatorConfig {
             "repositories":[{"owner":"acme","name":"widgets"}],
             "branches":[{"owner":"acme","repo":"widgets","name":"main"}],
             "blobs":[],
-            "issues":[{"owner":"acme","repo":"widgets","number":123,"title":"Test"}],
+            "issues":[{"owner":"acme","repo":"widgets","number":123,
+                "title":"Fixture title","body":"Fixture body"}],
             "pullRequests":[{"owner":"acme","repo":"widgets","number":123,"title":"Test",
                 "head":{"ref":"topic","sha":"a".repeat(40)},
                 "base":{"ref":"main","sha":"b".repeat(40)}}]

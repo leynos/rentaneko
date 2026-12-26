@@ -81,8 +81,9 @@ call `shutdown().await` and inspect the returned observation snapshot. The
 snapshot retains the most recent 1,024 requests. Check `lost` before relying on
 exact counts. Discarding a truncated or oversized frame sets `lost` even when
 no later event arrives. Each event contains a sequence number, method, route
-template and status. Diagnostic categories describe discarded lines without
-their payloads.
+template and status. GraphQL requests use the fixed route `/graphql`. The
+query, variables and operation name stay out of the event. Diagnostic
+categories describe discarded lines without their payloads.
 
 `Simulator::default_runner()` constructs the Bun command with the package
 directory as its working directory. Use
