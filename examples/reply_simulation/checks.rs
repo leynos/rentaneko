@@ -90,19 +90,27 @@ fn check_history(trace: &ObservationSnapshot, case: Case) {
 /// Verify rejection before transport and a single request for a valid issue.
 pub(super) async fn exercise_issue(binary: &Utf8Path) -> Result<()> {
     let server = Simulator::start(config(Case::Preview)).await?;
-    let invalid = super::process::read_issue(binary, server.base_uri(), "invalid").await?;
-    assert!(
-        !invalid.status.success(),
-        "invalid issue reference succeeded"
-    );
-    assert!(
-        invalid.stdout.is_empty(),
-        "invalid input produced issue output"
-    );
-    assert!(
-        !invalid.stderr.is_empty(),
-        "missing invalid input diagnostic"
-    );
+    for reference in [
+        "",
+        " ",
+        "invalid",
+        "https://github.com/acme/widgets/issues/not-a-number",
+        "https://github.com/acme/widgets/issues/",
+    ] {
+        let invalid = super::process::read_issue(binary, server.base_uri(), reference).await?;
+        assert!(
+            !invalid.status.success(),
+            "invalid issue reference {reference:?} succeeded"
+        );
+        assert!(
+            invalid.stdout.is_empty(),
+            "invalid issue reference {reference:?} produced issue output"
+        );
+        assert!(
+            !invalid.stderr.is_empty(),
+            "missing diagnostic for invalid issue reference {reference:?}"
+        );
+    }
     let valid = super::process::read_issue(
         binary,
         server.base_uri(),
