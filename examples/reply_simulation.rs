@@ -40,6 +40,7 @@ fn main() -> Result<()> {
     let path = Utf8PathBuf::from_os_string(binary)
         .map_err(|_| "vk path must be valid UTF-8")?
         .canonicalize_utf8()?;
+    runtime.block_on(checks::exercise_issue(&path))?;
     for case in [
         Case::Preview,
         Case::Replay,

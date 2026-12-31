@@ -359,7 +359,7 @@ old token or the full new token.
 
 ## 12. Upstream Simulacat Core dependency
 
-The private runner pins Core `5ec27adbd884c11c02e8136cc37ea375ee7f89a6`. Core
+The private runner pins Core `cd6fd27210dc728979e70e4524072ac4ecedcc58`. Core
 requests GraphQL 17 while Yoga 5.21.2 accepts 15 or 16. The Bun override selects
 `graphql` 16.14.2 so schema creation and execution share a single module
 instance. Revisit it when both dependencies support the same version. The

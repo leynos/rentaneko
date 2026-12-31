@@ -1,4 +1,4 @@
-//! Run vk in an isolated home and capture its bounded JSON output.
+//! Run vk in an isolated home and capture its bounded output.
 
 use std::{
     process::{Output, Stdio},
@@ -135,4 +135,22 @@ mod tests {
         );
         Ok(())
     }
+}
+
+/// Run a GraphQL issue read with no access to the caller's configuration.
+pub(super) async fn read_issue(binary: &Utf8Path, origin: &str, target: &str) -> Result<Output> {
+    let home = tempfile::tempdir()?;
+    let mut command = Command::new(binary);
+    command
+        .env_clear()
+        .current_dir(home.path())
+        .kill_on_drop(true)
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("PATH", home.path())
+        .env("GITHUB_GRAPHQL_URL", format!("{origin}/graphql"))
+        .env("GITHUB_TOKEN", TOKEN)
+        .env("NO_COLOR", "1")
+        .args(["issue", target]);
+    timeout(Duration::from_secs(15), capture(&mut command)).await?
 }

@@ -353,7 +353,18 @@ async fn graphql_executes_against_the_core_schema() -> Result<(), Error> {
     let client = Octocrab::builder().base_uri(server.base_uri())?.build()?;
     let query = json!({"query": "query SchemaProbe { __typename }"});
     let response: Value = timeout(LIMIT, client.post("/graphql", Some(&query))).await??;
-    server.shutdown().await?;
+    let trace = server.shutdown().await?;
+    assert!(!trace.lost, "the GraphQL request count must be reliable");
+    assert_eq!(
+        trace.requests,
+        [rentaneko::RequestObservation {
+            sequence: 1,
+            method: "POST".into(),
+            route: "/graphql".into(),
+            status: 200,
+        }],
+        "the runner must identify the single GraphQL operation"
+    );
     assert_eq!(
         response,
         json!({"data": {"__typename": "Query"}}),
